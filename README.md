@@ -111,12 +111,19 @@ windows/install-client.ps1 会：
 
 没有 ego lite 时，到 https://github.com/citrolabs/ego-lite 下载 Windows 安装包；或用 Chrome。Edge 严格模式会被看门狗判死。
 
-## 断线保护边界
+## 断线保护（fail-closed）
 
-- Claude 桌面版 / 原生 Claude Code：防火墙只放行 TUN 网卡；代理挂 = 断网。
-- 专用浏览器：看门狗发现非代理连接即判死；隧道模式先断隧道。
-- 其它程序：只靠 Clash TUN；Verge 退出后可能回到物理网卡直连。
-- 这不是系统级全机 kill-switch；要全机 fail-closed 需要额外的 Windows 防火墙/WFP 规则。
+| 层 | 保护对象 | 断线时 |
+|---|---|---|
+| Claude kill-switch（防火墙） | Claude 桌面版 / 原生 Claude Code | 只允许 TUN 出站；代理挂 = 断网 |
+| TUN + Script.js 规则 | 所有走 Clash 的程序 | Claude 无 DIRECT 回落；其它程序随 TUN |
+| 专用浏览器看门狗 | 浏览器整棵进程树 | 非代理连接/出口变化即判死 |
+| DNS Shield + Edge 策略 | 系统 DNS / Edge 内置解析 | 物理网卡 DNS 指向 TUN，TUN 消失恢复 DHCP |
+
+详细原理、验证命令和边界见 [docs/protection.md](docs/protection.md)。
+
+**它不是系统级全机 kill-switch**：Verge 退出后，除 Claude 外的程序可能回到物理网卡直连。
+需要全机 fail-closed 要另加 Windows 防火墙/WFP 规则，本项目默认不做。
 
 ## 目录
 
@@ -129,6 +136,7 @@ windows/install-client.ps1 会：
 | windows/ | Clash Verge 客户端安装、浏览器安装、SSH 隧道、验收 |
 | templates/ | profile、Script.js、Xray 配置、DNS 模板 |
 | docs/vps.md | 服务端部署步骤 |
+| docs/protection.md | 断线保护原理、验证、边界 |
 | docs/troubleshooting.md | 常见故障 |
 | AGENTS.md | agent 的提问清单与安全规则 |
 
