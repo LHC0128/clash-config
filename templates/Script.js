@@ -20,8 +20,8 @@ function main(config, profileName) {
   // #8（可选，默认关）：把 Claude 块里 3 条 DOMAIN-KEYWORD 收紧成精确 DOMAIN-SUFFIX。
   // false = 与参考配置逐条一致（当前）；true = 少误伤，但规则不再逐字等于参考。
   var TIGHTEN_MONITOR_KEYWORDS = false;
-  var CLAUDE_GROUP = "Claude";
-  var AI_GROUP = "AI";
+  var CLAUDE_GROUP = "{{CLAUDE_GROUP}}";
+  var AI_GROUP = "{{AI_GROUP}}";
   var NODE = "{{NODE_NAME}}";
 
   if (!config || typeof config !== "object") return config;

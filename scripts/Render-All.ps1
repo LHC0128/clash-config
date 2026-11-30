@@ -108,7 +108,12 @@ $mihomoMap = @{
 $mihomo = Render (Join-Path $Templates 'mihomo.yaml.tpl') $mihomoMap
 Write-Text (Join-Path $profilesOut ($uid + '.yaml')) $mihomo
 
-$script = Render (Join-Path $Templates 'Script.js') @{ 'NODE_NAME' = $node }
+$script = Render (Join-Path $Templates 'Script.js') @{
+    'NODE_NAME'    = $node
+    'CLAUDE_GROUP' = [string]$cfg.client.claudeGroup
+    'AI_GROUP'     = [string]$cfg.client.aiGroup
+}
+$script = $script.Replace('MATCH,PROXY', ('MATCH,' + [string]$cfg.client.proxyGroup))
 Write-Text (Join-Path $profilesOut 'Script.js') $script
 
 $profilesMap = @{
