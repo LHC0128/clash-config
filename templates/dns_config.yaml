@@ -1,0 +1,36 @@
+# Clash Verge DNS Config
+#
+# 说明：默认不生效（Verge 的 enable_dns_settings=false）。
+# 若开启 Verge「DNS 覆写」，这里会覆盖运行时 dns 段；字段应与 templates/Script.js 的 dns 块一致。
+# 改 DNS 时只改 templates/Script.js，再同步这里；不要直接改 build/ 下的副本。
+
+dns:
+  enable: true
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter-mode: blacklist
+  prefer-h3: false
+  respect-rules: false
+  use-hosts: false
+  use-system-hosts: false
+  fake-ip-filter:
+    - '+.lan'
+    - '+.local'
+    - 'geosite:private'
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+  nameserver:
+    - 'https://1.1.1.1/dns-query#Claude'
+    - 'https://8.8.8.8/dns-query#Claude'
+  direct-nameserver:
+    - 'https://223.5.5.5/dns-query'
+    - 'https://doh.pub/dns-query'
+  direct-nameserver-follow-policy: false
+  proxy-server-nameserver:
+    - 'https://223.5.5.5/dns-query'
+  nameserver-policy:
+    '+.lan,+.local': system
+  fallback: []
+hosts: {}

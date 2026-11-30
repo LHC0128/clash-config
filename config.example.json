@@ -1,0 +1,54 @@
+{
+  "_readme": "复制成 config.local.json 后填写。config.local.json 含密钥，已被 .gitignore 忽略。所有 203.0.113.x / 198.51.100.x 都是文档示例，必须换掉。",
+  "vps": {
+    "host": "203.0.113.10",
+    "publicIp": "203.0.113.10",
+    "sshPort": 22,
+    "sshUser": "root",
+    "sshKeyPath": "C:/Users/you/.ssh/id_ed25519",
+    "sshAlias": "clash-vps",
+    "port": 443,
+    "uuid": "00000000-0000-4000-8000-000000000001",
+    "sni": "www.example.com",
+    "realityPublicKey": "REPLACE_WITH_REALITY_PUBLIC_KEY",
+    "realityPrivateKey": "REPLACE_WITH_REALITY_PRIVATE_KEY",
+    "realityShortId": "0123456789abcdef",
+    "guest": {
+      "enabled": true,
+      "port": 8443,
+      "uuid": "00000000-0000-4000-8000-000000000002"
+    }
+  },
+  "residential": {
+    "protocol": "socks5",
+    "host": "198.51.100.20",
+    "port": 1080,
+    "username": "REPLACE_RESIDENTIAL_USER",
+    "password": "REPLACE_RESIDENTIAL_PASS",
+    "expectedExitIp": "198.51.100.20",
+    "country": "US",
+    "city": "Los Angeles",
+    "udp": false
+  },
+  "client": {
+    "mixedPort": 7897,
+    "controllerPort": 9097,
+    "nodeName": "VPS",
+    "claudeGroup": "Claude",
+    "aiGroup": "AI",
+    "proxyGroup": "PROXY",
+    "profileUid": "localconfig",
+    "profileName": "generated.yaml"
+  },
+  "browser": {
+    "enabled": true,
+    "mode": "clash",
+    "preferred": "ego",
+    "targetUrl": "https://claude.ai/",
+    "probeUrl": "https://claude.ai/cdn-cgi/trace",
+    "timezone": "America/Los_Angeles",
+    "locale": "en-US",
+    "tunnelLocalPort": 1081,
+    "tunnelRemotePort": 1080
+  }
+}

@@ -1,0 +1,22 @@
+# 本地配置与构建产物：含密钥，禁止提交
+config.local.json
+config.test.json
+*.local.json
+build/
+build-test/
+
+# 运行时
+*.log
+*.zip
+.work/
+.tools/
+.cache/
+
+# 浏览器专属数据
+windows/browser/profiles/
+windows/browser/logs/
+windows/browser/runtime/
+
+# 系统垃圾
+Thumbs.db
+desktop.ini

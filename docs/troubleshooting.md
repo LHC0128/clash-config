@@ -1,0 +1,53 @@
+# 排障
+
+> 先跑 scripts/Test-Config.ps1 和 windows/verify-new-machine.ps1，按输出定位。
+> 不要用“重装”当第一步；先确认是配置、网络、还是本机策略问题。
+
+## 客户端
+
+| 症状 | 可能原因 | 处理 |
+|---|---|---|
+| 找不到 clash-verge.exe | 没装 Verge / 装在非标准路径 | 装 Clash Verge Rev 2.5.10+；或 -VergeExe 传路径 |
+| TUN 网卡 Meta 不出现 | 服务模式没装 / 没允许 UAC | Verge 设置里点「安装服务」，允许；再打开 TUN |
+| 所有网站打不开 | 节点连不上 / VPS 443 不通 | 先 ssh 到 VPS，systemctl status xray；从 VPS 本机 curl 测试 |
+| REALITY authentication failed | 客户端缺 MLKEM / 公钥或 shortId 不对 | 用 Verge 2.5.10+ 自带内核；核对 xray x25519 的 Public key 与 shortId |
+| Claude 出口是 VPS IP | 服务端没命中 Claude 路由 / 住宅挂了 | 看 journalctl -u xray；确认 residential outbound 和路由顺序 |
+| 普通流量出口不是 VPS IP | 本机规则直连 / TUN 没接管 | 确认 profile 选中、TUN 开、系统代理关 |
+| 只有浏览器能上网 | 没开 TUN | 开 TUN；或检查其它程序是否被防火墙单独拦截 |
+| 物理网卡 DNS 不是 198.18.0.2 | DNS Shield 任务没跑 / TUN 未 Up | 手动跑 windows/scripts/tun-dns-shield.ps1 -Action Apply；等 1 分钟 |
+| kill-switch 显示 SKIP | 没装 Claude 桌面版 / 原生 Claude Code | 正常；装好后跑 claude-killswitch.ps1 -Action Apply |
+| kill-switch 显示 DRIFT | 网卡名变了 / Appx 路径变了 | 以当前用户跑 claude-killswitch.ps1 -Action Apply；不要用 SYSTEM |
+| 浏览器弹 missing: Start-ClaudeBrowser.ps1 | .vbs 与 .ps1 不同目录 | 整个 browser 文件夹一起搬 |
+| 浏览器双击无窗口 | 预检失败（端口/出口/浏览器） | 看 %LOCALAPPDATA%/ClashTools/DedicatedBrowser/logs/launcher.log |
+| 浏览器一启动就被杀 | Edge 主进程绕代理直连 | 改用 ego lite 或 Chrome；不要用 Edge 严格模式 |
+| 隧道模式 1081 端口没起来 | SSH 别名不通 / VPS 1080 没监听 | ssh 别名测试；VPS 上 ss -lntp 查 1080 |
+| .ps1 中文乱码/解析错误 | 保存成无 BOM UTF-8 | 用 UTF-8 带 BOM 保存；.vbs 纯 ASCII + CRLF |
+
+## VPS
+
+| 症状 | 可能原因 | 处理 |
+|---|---|---|
+| xray run -test 失败 | JSON 语法 / 占位符没替换 / 权限 | 重新 Render；确认没有 REPLACE 或 {{...}}；chown root:xray |
+| systemctl start 失败 | 端口被占用 / 配置路径错 | journalctl -u xray -n 100；ss -lntp 看 443 |
+| 443 不通 | 防火墙/安全组 | ufw status；云厂商安全组放行 443 |
+| 1080 不在 127.0.0.1 | 模板被改 / 监听地址错 | 检查 socks-local inbound 的 listen |
+| 住宅出口不对 | 账密/白名单/host/port | 在 VPS 上用 curl --socks5-hostname 127.0.0.1:1080 测试 |
+| Claude 走到 VPS IP | 路由顺序 / domainStrategy | 确认 residential outbound 在 direct 之前，Claude 规则命中 |
+| 访客 8443 不通 | ufw / guest.enabled=false | 放行 8443；重新 Render 并替换配置 |
+| 改了配置没生效 | chattr +i 只读锁 | chattr -i，替换，重启，chattr +i |
+
+## 浏览器
+
+| 症状 | 处理 |
+|---|---|
+| 预检出口不是 expectedExitIp | 检查 ProbeUrl 是否从期望出口返回；住宅/VPS 分流是否正确 |
+| Clash 模式预检失败 | Clash 在跑？7897 可连？profile 是生成的 local profile？ |
+| 隧道模式预检失败 | ssh 别名可登录？1081 被占用？ssh -L 参数是否正确？ |
+| 时区/语言不对 | 改 config.local.json 的 browser.timezone/locale，重新 Render + 安装 |
+| 想换目标站 | 同时改 browser.targetUrl 和 probeUrl；probe 必须从期望出口返回 IP |
+
+## 安全
+
+- 排障日志里不要贴 UUID、私钥、住宅账密、完整 authorized_keys。
+- 不要把 config.local.json 或 build/ 发给别人。
+- 需要远程协助时，先脱敏，只发错误行和脱敏后的配置摘要。
