@@ -46,8 +46,13 @@ function Test-Port([int]$Port, [int]$TimeoutMs = 800) {
     } catch { return $false } finally { $client.Dispose() }
 }
 function Test-Alias([string]$ssh, [string]$Alias) {
-    $out = & $ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new $Alias 'echo SSH_OK' 2>&1
-    return ($LASTEXITCODE -eq 0 -and (($out | Out-String) -match 'SSH_OK'))
+    # ssh 把 known_hosts 警告 / 认证失败写到 stderr，PS 5.1 在 Stop 模式下会把 stderr 当异常抛出
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & $ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new $Alias 'echo SSH_OK' 2>&1
+        return ($LASTEXITCODE -eq 0 -and (($out | Out-String) -match 'SSH_OK'))
+    } finally { $ErrorActionPreference = $prev }
 }
 function Show-PubkeyHelp([string]$KeyPath) {
     $pubPath = $KeyPath + '.pub'
@@ -99,10 +104,10 @@ if (-not $TestOnly) {
         $keyForConfig = $KeyPath.Replace('\', '/')
         $block = @(
             $StartMarker,
-            'Host ' + $HostAlias,
-            '    HostName ' + $HostName,
-            '    User ' + $User,
-            '    IdentityFile ' + $keyForConfig,
+            ('Host ' + $HostAlias),
+            ('    HostName ' + $HostName),
+            ('    User ' + $User),
+            ('    IdentityFile ' + $keyForConfig),
             '    IdentitiesOnly yes',
             '    PreferredAuthentications publickey',
             '    ConnectTimeout 15',

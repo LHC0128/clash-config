@@ -54,8 +54,14 @@ if (-not $SkipBrowser -and $cfg.browser.enabled) {
     if ($mode -eq 'tunnel') {
         $sshCheck = Get-Command ssh.exe -ErrorAction SilentlyContinue
         if (-not $sshCheck) { throw '隧道模式需要 ssh.exe：先装 OpenSSH 客户端。' }
-        & $sshCheck.Source -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new $cfg.vps.sshAlias 'exit 0' 2>$null | Out-Null
-        if ($LASTEXITCODE -ne 0) {
+        # ssh 认证失败会写 stderr，PS 5.1 在 Stop 模式下会把 stderr 当异常抛出，这里局部降级
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $sshCheck.Source -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new $cfg.vps.sshAlias 'exit 0' 2>$null | Out-Null
+            $sshRc = $LASTEXITCODE
+        } finally { $ErrorActionPreference = $prevEap }
+        if ($sshRc -ne 0) {
             throw ('ssh ' + $cfg.vps.sshAlias + ' 不通。先运行：windows\setup-ssh-tunnel.ps1 -HostAlias ' + $cfg.vps.sshAlias + ' -HostName ' + $cfg.vps.host + ' -User ' + $cfg.vps.sshUser + ' -ExpectExitIp ' + $cfg.residential.expectedExitIp + '，把公钥加到 VPS，再重跑。')
         }
     }

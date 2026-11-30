@@ -42,9 +42,9 @@
   },
   "browser": {
     "enabled": true,
-    "mode": "clash",
+    "mode": "tunnel",
     "preferred": "ego",
-    "targetUrl": "https://claude.ai/",
+    "targetUrl": "https://claude403.com/check/",
     "probeUrl": "https://claude.ai/cdn-cgi/trace",
     "timezone": "America/Los_Angeles",
     "locale": "en-US",

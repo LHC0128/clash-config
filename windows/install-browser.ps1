@@ -5,18 +5,19 @@
 .DESCRIPTION
   只复制程序文件与配置，不复制任何浏览器 profile / Cookie / 历史。
   代理模式：
-    tunnel = 浏览器 -> SSH 127.0.0.1:1081 -> VPS Xray socks 1080（不需要 Clash 在跑）
-    clash  = 浏览器 -> Clash 混合口 127.0.0.1:7897（不需要 SSH）
+    tunnel = 浏览器 -> SSH 127.0.0.1:1081 -> VPS Xray socks 1080（默认；需要先 setup-ssh-tunnel.ps1 并让 VPS 接受公钥）
+    clash  = 浏览器 -> Clash 混合口 127.0.0.1:7897（没有 SSH 条件时的回退）
     auto   = 先测 SSH 别名（默认 clash-vps），能通就用 tunnel，否则用 clash
 .PARAMETER Check
   安装后立即跑一次 Start-ClaudeBrowser.ps1 -CheckOnly（需要代理已经可用）。
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File .\install-browser.ps1 -Mode clash
+  powershell -ExecutionPolicy Bypass -File .\install-browser.ps1                # 默认隧道模式，需先 setup-ssh-tunnel.ps1
+  powershell -ExecutionPolicy Bypass -File .\install-browser.ps1 -Mode clash     # 没有 SSH 条件时回退
   powershell -ExecutionPolicy Bypass -File .\install-browser.ps1 -Mode tunnel -Check
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('auto', 'tunnel', 'clash')][string]$Mode = 'auto',
+    [ValidateSet('auto', 'tunnel', 'clash')][string]$Mode = 'tunnel',
     [ValidateSet('auto', 'ego', 'chrome', 'edge', 'brave')][string]$Browser = 'auto',
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'ClashTools\DedicatedBrowser'),
     [string]$ConfigPath = '',
@@ -37,8 +38,13 @@ function Test-SshAlias([string]$Alias) {
     $ssh = Get-Command ssh.exe -ErrorAction SilentlyContinue
     if (-not $ssh) { $ssh = Get-Command ssh -ErrorAction SilentlyContinue }
     if (-not $ssh) { return $false }
-    & $ssh.Source -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new $Alias 'exit 0' 2>$null | Out-Null
-    return ($LASTEXITCODE -eq 0)
+    # ssh 认证失败会写 stderr，PS 5.1 在 Stop 模式下会把 stderr 当异常抛出，这里局部降级
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $ssh.Source -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new $Alias 'exit 0' 2>$null | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    } finally { $ErrorActionPreference = $prev }
 }
 
 if ($Mode -eq 'auto') {
@@ -46,7 +52,7 @@ if ($Mode -eq 'auto') {
     Log ('auto 检测结果：' + $Mode + ' 模式')
 }
 if ($Mode -eq 'tunnel' -and -not (Test-SshAlias $SshAlias)) {
-    throw ('选择了 tunnel 模式，但 ssh ' + $SshAlias + ' 不通。先运行 setup-ssh-tunnel.ps1，或改用 -Mode clash。')
+    throw ('tunnel 模式（默认）需要先运行 setup-ssh-tunnel.ps1 并把公钥加到 VPS；只想用 Clash 模式请加 -Mode clash。')
 }
 
 # ---- 2) 复制文件 -----------------------------------------------------------
@@ -85,4 +91,4 @@ if ($Check) {
 }
 
 Log '完成。双击桌面「专用浏览器」启动；第一次会为该 profile 建立独立数据目录。'
-Log '如果模式选错了：重新运行本脚本并指定 -Mode tunnel 或 -Mode clash 即可，profile 数据不会丢。'
+Log '默认隧道模式；如模式选错，重新运行本脚本并指定 -Mode tunnel 或 -Mode clash 即可，profile 数据不会丢。'

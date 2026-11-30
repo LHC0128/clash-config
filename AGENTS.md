@@ -19,7 +19,7 @@
 2. 用户是否已经有 **住宅/静态代理**（SOCKS5 或 HTTP，知道出口 IP）？
 3. 用户是否知道自己的 **REALITY 参数**（UUID、公钥、私钥、shortId、SNI）？
 4. 目标只是 Claude，还是也包括 ChatGPT/Gemini/Google 系？
-5. 专用浏览器用 **ego lite** 还是 Chrome？要 Clash 模式还是 SSH 隧道模式？
+5. 专用浏览器用 **ego lite** 还是 Chrome？默认 SSH 隧道模式（需要能登录 VPS 加公钥）；没有条件再用 Clash 模式。
 
 任何一项答不上来，先停下来解释它是什么、去哪个后台找；不要猜，不要编。
 如果没有 VPS 或住宅代理，这个项目无法完成，直接告诉用户。
@@ -65,9 +65,9 @@
 | client.nodeName | VPS | 节点名；不要用别人的名字 |
 | client.profileUid | localconfig | Verge profile 文件名，字母数字下划线短横线 |
 | client.profileName | generated.yaml | Verge 里显示的名字 |
-| browser.mode | clash | clash 不需要 SSH；tunnel 需要先配 SSH 密钥 |
+| browser.mode | tunnel | 默认 tunnel（需要先配 SSH 密钥并授权公钥）；clash 是不需要 SSH 的回退 |
 | browser.preferred | ego | ego / chrome / edge / brave；Edge 不要用于严格模式 |
-| browser.targetUrl | https://claude.ai/ | 打开浏览器时默认网址 |
+| browser.targetUrl | https://claude403.com/check/ | 打开浏览器时默认网址（出口检测页）|
 | browser.probeUrl | https://claude.ai/cdn-cgi/trace | 必须能从期望住宅出口返回 ip= |
 | browser.timezone / locale | America/Los_Angeles / en-US | 与账号资料一致 |
 
@@ -114,7 +114,7 @@ Test-Config.ps1 退出码 0 才继续；Render-All.ps1 生成 build/client 和 b
 - 安装完在 Verge 里选中生成的 profile，确认 TUN 开、系统代理关。
 - 只装 Clash：加 -SkipBrowser。
 - 不跑验收：不要加 -SkipVerify，除非用户明确要求。
-- 隧道模式：先跑 windows\setup-ssh-tunnel.ps1，让用户把公钥加到 VPS，再跑 Install-All；否则会在 SSH 检查处停下。
+- 默认隧道模式：先跑 windows\setup-ssh-tunnel.ps1，让用户把公钥加到 VPS，再跑 Install-All；否则会在 SSH 检查处停下。
 
 ## 6. 验收
 

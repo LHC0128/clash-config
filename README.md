@@ -13,7 +13,7 @@
 - Claude 桌面版 / 原生 Claude Code 的防火墙 kill-switch（只允许 TUN 出站）
 - TUN 期间物理网卡 DNS Shield（防 DNS 泄漏）
 - 独立 profile 的专用浏览器，强制代理、出口 IP 校验、泄漏即杀
-- 可选的 SSH 隧道模式：浏览器不经过 Clash，直接走 VPS 的 Xray socks
+- 默认的 SSH 隧道模式：浏览器不经过 Clash，直接走 VPS 的 Xray socks（没有 SSH 条件可回退 Clash 模式）
 
 ~~~
 你的 Windows ──TUN──► 你的 VPS（Xray / VLESS+REALITY）
@@ -70,7 +70,7 @@ Install-All.ps1 需要管理员权限；它会覆盖本机现有 Verge 配置（
 | residential | expectedExitIp / country / city | 用来验收；必须与账号资料的城市一致 |
 | client | mixedPort / controllerPort / nodeName | 本机端口、节点名 |
 | client | profileUid / profileName | Verge profile 的 uid 与显示名 |
-| browser | mode / preferred / targetUrl / probeUrl | clash 或 tunnel；浏览器；目标站与探针 |
+| browser | mode / preferred / targetUrl / probeUrl | tunnel（默认）或 clash；浏览器默认打开 claude403 检测页；目标站与探针 |
 | browser | timezone / locale | 专用浏览器下发的时区/语言 |
 
 **203.0.113.x** 和 **198.51.100.x** 是文档示例地址，必须换掉；Test-Config.ps1 会拦住它们。
@@ -103,11 +103,12 @@ windows/install-client.ps1 会：
 
 ## 专用浏览器
 
-- **Clash 模式**（默认）：浏览器 → 127.0.0.1:7897 → Clash → VPS → 住宅。不需要 SSH。
-- **隧道模式**：浏览器 → 127.0.0.1:1081 → SSH → VPS:1080 → VPS 分流。和 Clash 解耦，隧道断浏览器就打不开。
+- **隧道模式**（默认）：浏览器 → 127.0.0.1:1081 → SSH → VPS:1080 → VPS 分流。和 Clash 解耦，隧道断浏览器就打不开；国内/国外都从 VPS 出。
+- **Clash 模式**（回退）：浏览器 → 127.0.0.1:7897 → Clash → VPS → 住宅。不需要 SSH；由 Clash 规则分流。
 
-隧道模式第一次要先运行 windows\setup-ssh-tunnel.ps1，把新电脑公钥加到 VPS，再跑 Install-All；否则 Install-All 会停在 SSH 检查。
+默认隧道模式第一次要先运行 windows\setup-ssh-tunnel.ps1，把新电脑公钥加到 VPS，再跑 Install-All；否则 Install-All 会停在 SSH 检查。
 切换模式只改 config.local.json 的 browser.mode，重新 Render，再重跑 Install-All。浏览器 profile/Cookie 不丢。
+两种模式装好后浏览器默认都打开 https://claude403.com/check/（config.local.json 的 browser.targetUrl）。
 
 没有 ego lite 时，到 https://github.com/citrolabs/ego-lite 下载 Windows 安装包；或用 Chrome。Edge 严格模式会被看门狗判死。
 
