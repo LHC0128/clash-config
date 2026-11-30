@@ -126,6 +126,18 @@ windows/install-client.ps1 会：
 **它不是系统级全机 kill-switch**：Verge 退出后，除 Claude 外的程序可能回到物理网卡直连。
 需要全机 fail-closed 要另加 Windows 防火墙/WFP 规则，本项目默认不做。
 
+## 运行时核对（只读）
+
+安装完不能只看"能上网"，要按两份参考配置对**内核实际加载的运行时配置**逐字段、逐规则核对：
+
+- 参考配置一：TUN（enable/stack/auto-route/dns-hijack）、嗅探（TLS/HTTP/QUIC）、DNS（fake-ip/fake-ip-filter/DoH/国内直连 DNS/nameserver-policy）、IPv6 关闭；
+- 参考配置二：Claude 规则块（42 条）必须在所有规则最前、顺序一致，其后无 Claude 规则，末尾保留 MATCH；**全局模式下规则不生效，参考二整段跳过并注明**；
+- 6 项验收：系统代理关闭、Claude 是只含节点的的手动选择组、模式=rule（全局出口=Claude/节点）、节点 UDP+XUDP、无机场订阅、无多余节点。
+
+权威来源是服务模式 runtime config（`C:\ProgramData\clash-verge-service\users\<owner>\runtime\config.yaml`），再用 mihomo REST API 交叉验证；只读，不改设置。
+输出表：项目 / 参考值 / 实际值 / 是否一致 / 不一致时被什么覆盖（Verge 界面、Script.js 覆写、订阅等）；全部一致才写「全部一致」。
+判定口径、两份参考配置和表模板见 [docs/runtime-verification.md](docs/runtime-verification.md)。
+
 ## 目录
 
 | 路径 | 作用 |
@@ -138,6 +150,7 @@ windows/install-client.ps1 会：
 | templates/ | profile、Script.js、Xray 配置、DNS 模板 |
 | docs/vps.md | 服务端部署步骤 |
 | docs/protection.md | 断线保护原理、验证、边界 |
+| docs/runtime-verification.md | 运行时配置核对标准（参考配置一/二 + 6 项验收） |
 | docs/troubleshooting.md | 常见故障 |
 | AGENTS.md | agent 的提问清单与安全规则 |
 
