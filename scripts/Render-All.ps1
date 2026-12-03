@@ -177,7 +177,15 @@ try { $vps = $vpsText | ConvertFrom-Json }
 catch { throw ('生成的 Xray 配置不是合法 JSON：' + $_.Exception.Message) }
 
 $resOut = $vps.outbounds | Where-Object { $_.tag -eq 'residential' }
-if ($resOut) { $resOut.protocol = if ($protocol -eq 'http') { 'http' } else { 'socks' } }
+if ($resOut) {
+    $resOut.protocol = if ($protocol -eq 'http') { 'http' } else { 'socks' }
+    # 住宅代理是 IP 白名单模式（没有用户名）时，socks/http outbound 不能带空的 users
+    if ([string]::IsNullOrWhiteSpace([string]$cfg.residential.username)) {
+        foreach ($srv in @($resOut.settings.servers)) {
+            if ($srv.PSObject.Properties['users']) { $srv.PSObject.Properties.Remove('users') }
+        }
+    }
+}
 
 if (-not $cfg.vps.guest.enabled) {
     $vps.inbounds = @($vps.inbounds | Where-Object { $_.tag -ne 'guest-8443' })

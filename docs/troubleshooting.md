@@ -3,6 +3,21 @@
 > 先跑 scripts/Test-Config.ps1 和 windows/verify-new-machine.ps1，按输出定位。
 > 不要用“重装”当第一步；先确认是配置、网络、还是本机策略问题。
 
+## SSH 与初始化
+
+| 症状 | 可能原因 | 处理 |
+|---|---|---|
+| Add-SshKey.ps1 退出码 2 | 公钥还没装到 VPS | 按脚本打印的 A / B / C 命令之一执行，然后重跑（不带 -SshPassword） |
+| Posh-SSH 安装失败 | 没有 NuGet / 网络受限 | 忽略：改用弹窗输一次密码，或走「VPS 面板网页终端」手动加公钥 |
+| `Permission denied (publickey)` | 公钥没写进 authorized_keys / 用户名不对 | 网页终端里 `cat ~/.ssh/authorized_keys` 确认；`chmod 700 ~/.ssh`、`chmod 600 ~/.ssh/authorized_keys` |
+| `Connection timed out` | 22 没放行 / IP 换了 | 服务商面板安全组放行 22；确认 IP |
+| `REMOTE HOST IDENTIFICATION HAS CHANGED` | 重装过系统 / 换过 IP | `ssh-keygen -R <IP>`，再重跑 Add-SshKey.ps1 |
+| Init-Config：VPS 上没有 xray | 没装 Xray | 加 `-InstallXray`（官方脚本），或按 [vps.md](vps.md) 第 1 步装 |
+| Init-Config：静态住宅代理连不上 | 账密/端口错；白名单没加 VPS IP；住宅不支持 SOCKS5 | 在 VPS 上手动 `curl --proxy socks5h://HOST:PORT --proxy-user u:p https://api.ipify.org`；白名单加 **VPS 公网 IP**；只有 HTTP 就 `-ResProtocol http` |
+| Init-Config：REALITY 密钥为空 | `xray x25519` 输出格式变了 | 把 `xray x25519` 和 `vps/bootstrap.sh` 的输出发出来 |
+| deploy.sh：配置测试失败 | 模板渲染错 / 字段为空 | 重跑 Render-All；看 xray 打印的错误；线上配置不会动 |
+| deploy.sh：启动失败并自动回滚 | 443 被占 / 端口没放行 / 配置错 | `journalctl -u xray -n 30`；释放端口后重试 |
+
 ## 客户端
 
 | 症状 | 可能原因 | 处理 |

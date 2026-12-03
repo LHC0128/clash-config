@@ -1,9 +1,22 @@
 # Clash + Claude 分流 + 断线保护 + 专用浏览器（可配置模板）
 
 > 这是一个**给别人用的模板项目**：它不包含任何人的 VPS IP、住宅代理、UUID 或密钥。
-> 每个使用者需要提供自己的 VPS、住宅代理和 REALITY 参数，脚本会生成属于他的客户端与服务端配置。
+> 你只需要提供 **VPS 的 SSH 账密**和 **静态住宅 IP 的账密**；UUID、REALITY 密钥、出口 IP、时区这些
+> 由脚本在你的 VPS 上现场生成 / 探测，其余参数都有默认值。
 >
-> 如果你是 agent：先读 [AGENTS.md](AGENTS.md)，按里面的问题清单向用户收集配置，再执行。
+> 如果你是 agent：先读 [AGENTS.md](AGENTS.md)。那里只有 8 个要问用户的值，其它别再问。
+
+## 先买两样东西（含我的邀请码）
+
+| 要买什么 | 链接 | 邀请码 |
+|---|---|---|
+| VPS（跑 Xray） | <https://my.racknerd.com/aff.php?aff=22764> | `aff=22764` |
+| 静态住宅 IP（给 Claude 用） | <https://share.cliproxy.com/share/5qkahbobx> | `5qkahbobx` |
+
+这两个是**我的邀请 / 分享链接**：你通过它们下单不会比原价贵，我会拿到一点返佣，用来维护这个项目。
+不想用链接就直接去官网按原价买，买完流程完全一样。
+
+买什么配置、下单后要记下哪几个值、IP 白名单怎么加，见 [docs/buy.md](docs/buy.md)。
 
 ## 这个项目解决什么
 
@@ -22,70 +35,99 @@
                         └─ 其余 ─────────────► VPS 直出
 ~~~
 
-## 你需要准备
+## 你只需要回答 8 个值（其中 3 个有默认值）
 
-| 项 | 说明 |
+| # | 值 | 默认 | 说明 |
+|---|---|---|---|
+| 1 | VPS 公网 IP | — | 开通邮件里的 IP |
+| 2 | SSH 端口 | 22 | 一般不用改 |
+| 3 | SSH 用户名 | root | 一般不用改 |
+| 4 | SSH 密码 | — | 二选一：给密码（agent 自动装公钥）／不给（你粘一条命令） |
+| 5 | 静态 IP 的 host | — | 面板里的 Proxy Host / Gateway |
+| 6 | 静态 IP 的端口 | 1080 | 面板里的 Port；不是 1080 就按面板填 |
+| 7 | 静态 IP 的用户名 | — | IP 白名单模式可留空 |
+| 8 | 静态 IP 的密码 | — | 同上 |
+
+**其余全部默认，不用回答**：
+
+| 项 | 默认值 |
 |---|---|
-| Windows 10/11 x64 | 客户端只支持 Windows |
-| 一台 VPS | 能 SSH、能监听 443；Ubuntu/Debian 最好 |
-| 一个住宅代理 | SOCKS5 或 HTTP，最好支持账号密码；需要知道期望出口 IP |
-| REALITY 参数 | UUID、公钥、私钥、shortId、SNI；没有就在 VPS 上用 xray 生成 |
-| 目标域名 | 默认是 Claude / Anthropic / ChatGPT / Gemini / Google 系，可按需改 templates/Script.js |
-| 浏览器 | 推荐 ego lite；Chrome 可用；Edge 不能用于严格模式 |
+| Xray 入口 | 443（VLESS + REALITY + Vision） |
+| UUID / REALITY 密钥对 / shortId | 在 VPS 上用 `xray` 现场生成 |
+| SNI | `www.microsoft.com` |
+| 访客入口 8443 | 关闭 |
+| 走住宅的流量 | Claude 系 + OpenAI + Gemini + Google 系；YouTube 例外直连 |
+| 客户端端口 | 混合 7897 / 外部控制器 9097 |
+| 节点名 / 组名 | VPS / PROXY / Claude / AI |
+| Verge profile | `localconfig` / `generated.yaml` |
+| 专用浏览器 | SSH 隧道模式（Add-SshKey 已配好别名）；自动选 ego lite → Chrome |
+| 浏览器首页 | <https://claude403.com/check/>（出口检测页） |
+| 时区 / 语言 | 跟住宅 IP 的城市走（如洛杉矶 → America/Los_Angeles / en-US） |
+
+想改哪一项，跟 agent 说一句就行；不说就按上表。对应的开关看 `Get-Help .\scripts\Init-Config.ps1 -Full`。
 
 ## 给 agent 的快速开始
 
 ~~~powershell
-# 1. 读 AGENTS.md，向用户要配置；把 config.example.json 复制成 config.local.json 并填写
-Copy-Item .\config.example.json .\config.local.json
+# 0) 准备 SSH 免密（二选一）
+.\scripts\Add-SshKey.ps1 -VpsHost <VPS_IP> -SshUser root -SshPort 22
+.\scripts\Add-SshKey.ps1 -VpsHost <VPS_IP> -SshUser root -SshPassword '<密码>'
 
-# 2. 校验配置（不会打印密码）
+# 1) 生成 config.local.json（默认值 + 在 VPS 上现场探测）
+.\scripts\Init-Config.ps1 -VpsHost <VPS_IP> -ResHost <HOST> -ResPort <PORT> -ResUser <USER> -ResPass '<PASS>' -InstallXray
+
+# 2) 校验并生成 build/
 .\scripts\Test-Config.ps1
-
-# 3. 生成客户端与 VPS 配置
 .\scripts\Render-All.ps1
 
-# 4. 按 docs/vps.md 把 build\vps\config.json 部署到用户 VPS
-#    然后回到 Windows，用管理员 PowerShell：
+# 3) 部署 VPS（备份 → xray run -test → 替换 → 重启 → 校验 → 加只读锁）
+scp .\build\vps\config.json clash-vps:/tmp/xray-config.json
+scp .\vps\deploy.sh clash-vps:/tmp/clash-deploy.sh
+ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json"
 
-# 5. 安装客户端 + 专用浏览器 + 验收
+# 4) 安装 Windows 客户端（管理员 PowerShell）
 .\scripts\Install-All.ps1
 ~~~
 
-Install-All.ps1 需要管理员权限；它会覆盖本机现有 Verge 配置（先自动备份到桌面）。
-如果用户只想装 Clash、不装浏览器：**.\scripts\Install-All.ps1 -SkipBrowser**。
-如果只想生成配置、暂不安装：只跑 **Render-All.ps1**。
+- `-InstallXray`：VPS 上没有 Xray 时执行官方安装脚本；不想让 agent 装就去掉，自己按 [docs/vps.md](docs/vps.md) 装。
+- 不给 SSH 密码时，第 0 步会打印一条命令，让用户粘到 VPS 服务商面板的「网页终端 / VNC」里执行；装好后重跑同一条命令验证。
+- 只想装 Clash、不装浏览器：`.\scripts\Install-All.ps1 -SkipBrowser`。
+- 不想让 agent 登录 VPS：让用户在 VPS 面板的网页终端里跑 `vps/bootstrap.sh`（会依次问 5 个值），把输出的 JSON 存下来，再 `Init-Config -DiscoveryPath <json>`（见 AGENTS.md 第 3.1 节）。
 
-## 配置怎么填
+## 配置怎么填（一般不用手填）
 
-只有一个文件：**config.local.json**（从 config.example.json 复制，已被 .gitignore 忽略）。
+只有一个文件：**config.local.json**（含密钥，已被 .gitignore 忽略）。
+
+- 正常流程由 `scripts/Init-Config.ps1` 生成，不需要手写；
+- 想看每个字段的含义，打开 [config.example.json](config.example.json)；
+- 手工改过之后必须重跑 `Test-Config.ps1` + `Render-All.ps1`，不要直接改 build/；
+- **203.0.113.x / 198.51.100.x / 00000000-... 都是文档示例**，Test-Config 会拦住它们。
+
+主要字段：
 
 | 段 | 字段 | 说明 |
 |---|---|---|
-| vps | host / port / uuid / sni | VPS 公网地址、Xray 入口端口、VLESS UUID、REALITY SNI |
+| vps | host / port / uuid / sni | VPS 地址、Xray 入口端口、VLESS UUID、REALITY SNI |
 | vps | realityPublicKey / realityPrivateKey / realityShortId | REALITY 密钥对与 shortId；公钥给客户端，私钥只给服务端 |
-| vps | host / sshPort / sshUser / sshKeyPath / sshAlias | 部署和隧道用；不会写进客户端配置 |
-| vps.guest | enabled / port / uuid | 可选访客入口；不需要就 enabled=false |
-| residential | protocol / host / port / username / password | 你的住宅代理 |
-| residential | expectedExitIp / country / city | 用来验收；必须与账号资料的城市一致 |
+| vps | sshPort / sshUser / sshKeyPath / sshAlias | 只用于部署和隧道，不写进客户端配置 |
+| vps.guest | enabled / port / uuid | 可选访客入口，默认关闭 |
+| residential | protocol / host / port / username / password | 静态住宅代理 |
+| residential | expectedExitIp / country / city | 验收用；脚本会自动探测，必须与账号资料的城市一致 |
 | client | mixedPort / controllerPort / nodeName | 本机端口、节点名 |
-| client | profileUid / profileName | Verge profile 的 uid 与显示名 |
-| browser | mode / preferred / targetUrl / probeUrl | tunnel（默认）或 clash；浏览器默认打开 claude403 检测页；目标站与探针 |
-| browser | timezone / locale | 专用浏览器下发的时区/语言 |
-
-**203.0.113.x** 和 **198.51.100.x** 是文档示例地址，必须换掉；Test-Config.ps1 会拦住它们。
+| browser | mode / preferred / targetUrl / probeUrl | tunnel（默认）或 clash；浏览器；默认打开 claude403 检测页 |
+| browser | timezone / locale | 专用浏览器下发的时区 / 语言 |
 
 ## VPS 端
 
-完整步骤见 [docs/vps.md](docs/vps.md)。核心是：
+完整步骤见 [docs/vps.md](docs/vps.md)。推荐用脚本：
 
-1. 在 VPS 上生成 UUID 和 REALITY 密钥；
-2. 把生成值填进 config.local.json；
-3. Render-All.ps1 生成 build/vps/config.json；
-4. 上传到 VPS，xray run -test，重启服务，chattr +i 上锁；
-5. ss -lntp 确认 443 和 127.0.0.1:1080；从 Windows 验证住宅出口。
+1. `vps/bootstrap.sh`：在 VPS 上生成 UUID / REALITY 参数，并测住宅代理的真实出口 IP 和城市（只读，不改现有配置）；
+2. `scripts/Init-Config.ps1`：把结果 + 默认值写进 config.local.json；
+3. `scripts/Render-All.ps1`：生成 build/vps/config.json；
+4. `vps/deploy.sh`：备份 → `xray run -test` → 替换 → 重启 → 校验监听 → `chattr +i` 上锁；
+5. 在 Windows 上验证住宅出口，再装客户端。
 
-本项目的脚本**不会自动修改你的 VPS**；agent 需要按 docs/vps.md 执行，并且先在聊天里得到用户确认。
+脚本会重启 xray、会改 `/usr/local/etc/xray/config.json`；**agent 必须先得到用户同意**，并且不要动 SSH / 防火墙 / 其它服务。
 
 ## 客户端安装做了什么
 
@@ -103,14 +145,14 @@ windows/install-client.ps1 会：
 
 ## 专用浏览器
 
-- **隧道模式**（默认）：浏览器 → 127.0.0.1:1081 → SSH → VPS:1080 → VPS 分流。和 Clash 解耦，隧道断浏览器就打不开；国内/国外都从 VPS 出。
-- **Clash 模式**（回退）：浏览器 → 127.0.0.1:7897 → Clash → VPS → 住宅。不需要 SSH；由 Clash 规则分流。
+- **隧道模式**（默认）：浏览器 → 127.0.0.1:1081 → SSH → VPS:1080 → VPS 分流。和 Clash 解耦，隧道断浏览器就打不开。
+- **Clash 模式**（回退）：浏览器 → 127.0.0.1:7897 → Clash → VPS → 住宅。不需要 SSH，由 Clash 规则分流。
 
-默认隧道模式第一次要先运行 windows\setup-ssh-tunnel.ps1，把新电脑公钥加到 VPS，再跑 Install-All；否则 Install-All 会停在 SSH 检查。
+隧道模式需要的 `ssh clash-vps` 别名，[scripts/Add-SshKey.ps1](scripts/Add-SshKey.ps1) 已经写好并验证过，**不用再跑旧的 windows\setup-ssh-tunnel.ps1**。
 切换模式只改 config.local.json 的 browser.mode，重新 Render，再重跑 Install-All。浏览器 profile/Cookie 不丢。
-两种模式装好后浏览器默认都打开 https://claude403.com/check/（config.local.json 的 browser.targetUrl）。
+两种模式装好后浏览器默认都打开 <https://claude403.com/check/>（config.local.json 的 browser.targetUrl）。
 
-没有 ego lite 时，到 https://github.com/citrolabs/ego-lite 下载 Windows 安装包；或用 Chrome。Edge 严格模式会被看门狗判死。
+没有 ego lite 时，到 <https://github.com/citrolabs/ego-lite> 下载 Windows 安装包；或用 Chrome。Edge 严格模式会被看门狗判死。
 
 ## 断线保护（fail-closed）
 
@@ -128,11 +170,11 @@ windows/install-client.ps1 会：
 
 ## 运行时核对（只读）
 
-安装完不能只看"能上网"，要按两份参考配置对**内核实际加载的运行时配置**逐字段、逐规则核对：
+安装完不能只看「能上网」，要按两份参考配置对**内核实际加载的运行时配置**逐字段、逐规则核对：
 
 - 参考配置一：TUN（enable/stack/auto-route/dns-hijack）、嗅探（TLS/HTTP/QUIC）、DNS（fake-ip/fake-ip-filter/DoH/国内直连 DNS/nameserver-policy）、IPv6 关闭；
 - 参考配置二：Claude 规则块（42 条）必须在所有规则最前、顺序一致，其后无 Claude 规则，末尾保留 MATCH；**全局模式下规则不生效，参考二整段跳过并注明**；
-- 6 项验收：系统代理关闭、Claude 是只含节点的的手动选择组、模式=rule（全局出口=Claude/节点）、节点 UDP+XUDP、无机场订阅、无多余节点。
+- 6 项验收：系统代理关闭、Claude 是只含节点的手动选择组、模式=rule（全局出口=Claude/节点）、节点 UDP+XUDP、无机场订阅、无多余节点。
 
 权威来源是服务模式 runtime config（`C:\ProgramData\clash-verge-service\users\<owner>\runtime\config.yaml`），再用 mihomo REST API 交叉验证；只读，不改设置。
 输出表：项目 / 参考值 / 实际值 / 是否一致 / 不一致时被什么覆盖（Verge 界面、Script.js 覆写、订阅等）；全部一致才写「全部一致」。
@@ -143,16 +185,21 @@ windows/install-client.ps1 会：
 | 路径 | 作用 |
 |---|---|
 | config.example.json | 配置模板（文档示例值） |
-| scripts/Test-Config.ps1 | 校验配置 |
-| scripts/Render-All.ps1 | 生成 build/client 与 build/vps |
-| scripts/Install-All.ps1 | 客户端 + 浏览器 + 验收 |
-| windows/ | Clash Verge 客户端安装、浏览器安装、SSH 隧道、验收 |
-| templates/ | profile、Script.js、Xray 配置、DNS 模板 |
-| docs/vps.md | 服务端部署步骤 |
-| docs/protection.md | 断线保护原理、验证、边界 |
-| docs/runtime-verification.md | 运行时配置核对标准（参考配置一/二 + 6 项验收） |
-| docs/troubleshooting.md | 常见故障 |
-| AGENTS.md | agent 的提问清单与安全规则 |
+| scripts\Add-SshKey.ps1 | 生成 SSH 密钥、写 ~/.ssh/config 别名、用密码装公钥或打印手动命令 |
+| scripts\Init-Config.ps1 | 用最少的输入生成 config.local.json（默认值 + VPS 现场探测） |
+| scripts\Test-Config.ps1 | 校验配置 |
+| scripts\Render-All.ps1 | 生成 build/client 与 build/vps |
+| scripts\Install-All.ps1 | 客户端 + 浏览器 + 验收 |
+| vps\bootstrap.sh | VPS 上生成 UUID/REALITY 参数、测住宅出口（只读） |
+| vps\deploy.sh | 备份 → 测试 → 替换 → 重启 → 校验 → 上锁 |
+| windows\ | Clash Verge 客户端安装、浏览器安装、SSH 隧道、验收 |
+| templates\ | profile、Script.js、Xray 配置、DNS 模板 |
+| docs\buy.md | 买 VPS / 静态住宅 IP（含邀请码）与要记录的字段 |
+| docs\vps.md | 服务端部署步骤 |
+| docs\protection.md | 断线保护原理、验证、边界 |
+| docs\runtime-verification.md | 运行时配置核对标准（参考配置一/二 + 6 项验收） |
+| docs\troubleshooting.md | 常见故障 |
+| AGENTS.md | agent 的最小提问清单、默认值、命令与安全规则 |
 
 ## 安全
 

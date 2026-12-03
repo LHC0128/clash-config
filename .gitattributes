@@ -1,0 +1,13 @@
+# 统一换行符：脚本在 Windows 上改、到 Linux 上跑，必须保持 LF
+# （Windows 的 core.autocrlf=true 会把检出变成 CRLF，bash 会报 $'\r': command not found）
+* text=auto
+*.sh    text eol=lf
+*.ps1   text eol=lf
+*.psm1  text eol=lf
+*.md    text eol=lf
+*.json  text eol=lf
+*.js    text eol=lf
+*.tpl   text eol=lf
+*.yaml  text eol=lf
+*.conf  text eol=lf
+*.vbs   text eol=crlf

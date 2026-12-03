@@ -4,6 +4,28 @@
 > 并把 Claude/AI 域名转发到你的住宅代理，其余直出。
 > 所有命令里的 HOST 都换成你的 VPS；不要把真实 IP 提交回仓库。
 
+## 最快路径（脚本版，推荐）
+
+Windows 上先准备好 `ssh clash-vps` 免密（[../scripts/Add-SshKey.ps1](../scripts/Add-SshKey.ps1)），然后：
+
+~~~powershell
+# 1) 在 VPS 上生成 UUID/REALITY 参数、测住宅出口，并写好 config.local.json
+.\scripts\Init-Config.ps1 -VpsHost HOST -ResHost RES_HOST -ResPort RES_PORT -ResUser RES_USER -ResPass '<PASS>' -InstallXray
+
+# 2) 生成 build/vps/config.json
+.\scripts\Render-All.ps1
+
+# 3) 部署（备份 → xray run -test → 替换 → 重启 → 校验 → chattr +i）
+scp .\build\vps\config.json clash-vps:/tmp/xray-config.json
+scp .\vps\deploy.sh clash-vps:/tmp/clash-deploy.sh
+ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json"
+~~~
+
+`deploy.sh` 测试/启动失败会自动回滚，成功后打印 `ss -lntp` 里的 443 / 1080。
+脚本不碰 SSH 和防火墙：**443 要在服务商面板 / ufw 里放行**（见第 5 步）。
+
+下面是手动等价操作：脚本报错时照着做。
+
 ## 0. 前提
 
 - VPS 是 Ubuntu/Debian，root 可 SSH；
@@ -36,9 +58,9 @@ openssl rand -hex 8
 - xray x25519 的 Private key → vps.realityPrivateKey
 - xray x25519 的 Public key → vps.realityPublicKey
 - openssl rand -hex 8 → vps.realityShortId
-- vps.sni 选一个真实、可 TLS 访问的站点（例如 www.example.com），不要用被墙的域名
+- vps.sni 选一个真实、可 TLS 访问、支持 TLS 1.3 的站点（默认 `www.microsoft.com`），不要用被墙的域名
 
-把结果填进 Windows 的 config.local.json，然后：
+手动方式：把结果填进 Windows 的 config.local.json，然后：
 
 ~~~powershell
 .\scripts\Test-Config.ps1
@@ -58,6 +80,8 @@ scp .\build\vps\config.json root@HOST:/tmp/xray-config.json
 ~~~powershell
 scp -P 2222 .\build\vps\config.json root@HOST:/tmp/xray-config.json
 ~~~
+
+如果已经用 [../scripts/Add-SshKey.ps1](../scripts/Add-SshKey.ps1) 配好别名，把 `root@HOST` 换成 `clash-vps`，端口也不用再写 `-P`。
 
 ## 4. 测试并替换（在 VPS 上）
 
@@ -85,6 +109,13 @@ chattr +i "$C"
 ~~~
 
 chattr +i 是只读锁；以后改配置要先 chattr -i。
+
+以上第 3–4 步等价于 `vps/deploy.sh`（多了自动回滚和启动校验）：
+
+~~~powershell
+scp .\vps\deploy.sh clash-vps:/tmp/clash-deploy.sh
+ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json"
+~~~
 
 ## 5. 防火墙
 
