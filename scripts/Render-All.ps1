@@ -4,7 +4,7 @@
   读取 config.local.json，生成 Clash Verge profile、Script.js、launcher.config.json 和 Xray 服务端配置。
 .DESCRIPTION
   只生成 build/ 下的文件，不改系统、不连 VPS。
-  默认还会生成 build/client/xray-link.txt 和 xray-qr.png（主节点的 vless 链接与二维码，手机 / iPad 的 OneXray 扫码用）。
+  默认还会生成 build/client/ipad-link.txt 和 ipad-qr.png（443 入站的独立 iPad UUID，OneXray 扫码用；ipad.enabled=false 可关）。
   生成后由 Install-All.ps1 安装客户端，或按 docs/vps.md 部署服务端。
 .EXAMPLE
   .\scripts\Render-All.ps1
@@ -77,6 +77,25 @@ if ($cfg.vps.guest -and $cfg.vps.guest.enabled) {
     Req $cfg.vps.guest.port 'vps.guest.port'
     Req $cfg.vps.guest.uuid 'vps.guest.uuid'
 }
+
+# iPad / OneXray：默认开，443 入站加一个独立 UUID（可单独吊销）
+$ipadEnabled = $false
+$ipadEmail = 'ipad'
+$ipadName = ''
+$ipadUuid = '00000000-0000-4000-8000-000000000003'
+if ($cfg.PSObject.Properties['ipad'] -and $cfg.ipad -and $cfg.ipad.enabled) {
+    $ipadEnabled = $true
+    Req $cfg.ipad.uuid 'ipad.uuid（iPad 要独立 UUID：在 VPS 上执行 xray uuid）'
+    if ($cfg.ipad.uuid -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
+        throw 'ipad.uuid 不是合法 UUID。'
+    }
+    if ($cfg.ipad.uuid -eq $cfg.vps.uuid) {
+        throw 'ipad.uuid 不能和 vps.uuid 相同：iPad 要用独立 UUID，才能单独吊销。'
+    }
+    if ($cfg.ipad.email) { $ipadEmail = [string]$cfg.ipad.email }
+    if ($cfg.ipad.name) { $ipadName = [string]$cfg.ipad.name }
+    $ipadUuid = [string]$cfg.ipad.uuid
+}
 if ($cfg.vps.realityPublicKey -like 'REPLACE*' -or $cfg.vps.realityPrivateKey -like 'REPLACE*' -or $cfg.vps.realityShortId -like 'REPLACE*') {
     throw 'REALITY 密钥还是占位符：先在自己的 VPS 上生成（xray x25519 / xray uuid）。'
 }
@@ -92,6 +111,7 @@ New-Item -ItemType Directory -Force -Path $profilesOut | Out-Null
 New-Item -ItemType Directory -Force -Path $vpsOut | Out-Null
 
 $node = [string]$cfg.client.nodeName
+if (-not $ipadName) { $ipadName = $node + '-iPad' }
 $uid = [string]$cfg.client.profileUid
 $epoch = [string][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 
@@ -167,6 +187,8 @@ $vpsMap = @{
     'REALITY_SHORTID'    = [string]$cfg.vps.realityShortId
     'GUEST_PORT'         = [string]$cfg.vps.guest.port
     'GUEST_UUID'         = [string]$cfg.vps.guest.uuid
+    'IPAD_UUID'          = $ipadUuid
+    'IPAD_EMAIL'         = $ipadEmail
     'SOCKS_PORT'         = [string]$cfg.browser.tunnelRemotePort
     'RES_HOST'           = [string]$cfg.residential.host
     'RES_PORT'           = [string]$cfg.residential.port
@@ -192,28 +214,43 @@ if (-not $cfg.vps.guest.enabled) {
     $vps.inbounds = @($vps.inbounds | Where-Object { $_.tag -ne 'guest-8443' })
     $vps.routing.rules = @($vps.routing.rules | Where-Object { -not ($_.inboundTag -and (@($_.inboundTag) -contains 'guest-8443')) })
 }
+
+# 关掉 iPad 时，把 443 入站里的 ipad 客户端删掉（模板里始终有这个占位客户端）
+if (-not $ipadEnabled) {
+    foreach ($ib in @($vps.inbounds | Where-Object { $_.tag -eq 'vless-reality-443' })) {
+        $ib.settings.clients = @($ib.settings.clients | Where-Object { $_.email -ne $ipadEmail })
+    }
+}
 Write-Text (Join-Path $vpsOut 'config.json') ($vps | ConvertTo-Json -Depth 30)
 
-# ---- Xray 节点链接 + 二维码（默认生成，手机 / iPad 的 OneXray 扫码用） -------
-$nodeLink = 'vless://' + $cfg.vps.uuid + '@' + $cfg.vps.host + ':' + [string]$cfg.vps.port +
-    '?encryption=none&flow=xtls-rprx-vision&security=reality&sni=' + [uri]::EscapeDataString([string]$cfg.vps.sni) +
-    '&fp=chrome&pbk=' + $cfg.vps.realityPublicKey + '&sid=' + $cfg.vps.realityShortId +
-    '&type=tcp&headerType=none#' + [uri]::EscapeDataString($node)
-$linkPath = Join-Path $clientOut 'xray-link.txt'
-Write-Text $linkPath ($nodeLink + "`n")
+# ---- iPad / OneXray：链接 + 二维码（默认生成，独立 UUID） -------------------
+$ipadLinkPath = ''
+$ipadQrPath = ''
+if ($ipadEnabled) {
+    $ipadLinkPath = Join-Path $clientOut 'ipad-link.txt'
+    $ipadLink = 'vless://' + $ipadUuid + '@' + $cfg.vps.host + ':' + [string]$cfg.vps.port +
+        '?encryption=none&flow=xtls-rprx-vision&security=reality&sni=' + [uri]::EscapeDataString([string]$cfg.vps.sni) +
+        '&fp=chrome&pbk=' + $cfg.vps.realityPublicKey + '&sid=' + $cfg.vps.realityShortId +
+        '&type=tcp&headerType=none#' + [uri]::EscapeDataString($ipadName)
+    Write-Text $ipadLinkPath ($ipadLink + "`n")
 
-$qrPath = Join-Path $clientOut 'xray-qr.png'
-try {
-    & (Join-Path $Root 'scripts\New-QrPng.ps1') -TextPath $linkPath -Path $qrPath -Scale 8 | Out-Null
-    if (-not (Test-Path -LiteralPath $qrPath)) { throw '没有生成 PNG' }
-} catch {
-    $qrPath = ''
-    Write-Warning ('二维码生成失败（xray-link.txt 仍可用）：' + $_.Exception.Message)
+    $ipadQrPath = Join-Path $clientOut 'ipad-qr.png'
+    try {
+        & (Join-Path $Root 'scripts\New-QrPng.ps1') -TextPath $ipadLinkPath -Path $ipadQrPath -Scale 10 | Out-Null
+        if (-not (Test-Path -LiteralPath $ipadQrPath)) { throw '没有生成 PNG' }
+    } catch {
+        $ipadQrPath = ''
+        Write-Warning ('iPad 二维码生成失败（ipad-link.txt 仍可用）：' + $_.Exception.Message)
+    }
 }
-$qrSummary = '生成失败'
-if ($qrPath) { $qrSummary = Split-Path -Leaf $qrPath }
 
 # ---- 摘要（不写密码） ------------------------------------------------------
+$ipadSummary = '关闭'
+if ($ipadEnabled) {
+    $ipadSummary = $ipadName + '  ' + (Split-Path -Leaf $ipadLinkPath)
+    if ($ipadQrPath) { $ipadSummary = $ipadSummary + ' / ' + (Split-Path -Leaf $ipadQrPath) }
+    else { $ipadSummary = $ipadSummary + ' / 二维码失败' }
+}
 $summary = @(
     'Clash config build',
     ('VPS            : ' + $cfg.vps.host + ':' + $cfg.vps.port + '  SNI=' + $cfg.vps.sni),
@@ -221,7 +258,7 @@ $summary = @(
     ('Residential    : ' + $cfg.residential.protocol + '://' + $cfg.residential.host + ':' + $cfg.residential.port + '  expected=' + $cfg.residential.expectedExitIp),
     ('Node / groups  : ' + $node + ' / ' + $cfg.client.proxyGroup + ', ' + $cfg.client.claudeGroup + ', ' + $cfg.client.aiGroup),
     ('Browser        : mode=' + $mode + ' preferred=' + $cfg.browser.preferred + ' proxy=' + $proxyUrl),
-    ('Node link / QR  : ' + (Split-Path -Leaf $linkPath) + ' / ' + $qrSummary),
+    ('iPad / OneXray  : ' + $ipadSummary),
     ('Client build   : ' + $clientOut),
     ('VPS build      : ' + $vpsOut),
     ''
@@ -229,7 +266,9 @@ $summary = @(
 Write-Text (Join-Path $OutDir 'summary.txt') $summary
 
 Log ('已生成：' + $clientOut)
-Log ('节点链接：' + $linkPath)
-if ($qrPath) { Log ('节点二维码：' + $qrPath) }
+if ($ipadEnabled) {
+    Log ('iPad 链接：' + $ipadLinkPath)
+    if ($ipadQrPath) { Log ('iPad 二维码：' + $ipadQrPath) }
+}
 Log ('已生成：' + (Join-Path $vpsOut 'config.json'))
 Log '下一步：按 docs/vps.md 部署服务端，然后运行 scripts/Install-All.ps1（管理员）。'

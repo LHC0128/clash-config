@@ -4,7 +4,7 @@
   离线生成二维码 PNG（QR Code，Byte 模式，版本 1-20，纠错 L/M/Q/H）。
 
 .DESCRIPTION
-  给 build/client/xray-qr.png 这类用途：不联网、不依赖 Python/Java/第三方 DLL，
+  给 build/client/ipad-qr.png 这类用途：不联网、不依赖 Python/Java/第三方 DLL，
   Windows PowerShell 5.1 和 PowerShell 7 都能跑。只实现本项目需要的最小集：
     - Byte 模式（UTF-8 编码）
     - 版本 1-20（Byte 模式约 600 字节，vless:// 链接足够）
@@ -25,7 +25,7 @@
   四周静区模块数，默认 4。
 
 .EXAMPLE
-  .\scripts\New-QrPng.ps1 -Text 'vless://...' -Path .\xray-qr.png
+  .\scripts\New-QrPng.ps1 -Text 'vless://...' -Path .\ipad-qr.png
 
 .EXAMPLE
   # 在别的脚本里复用

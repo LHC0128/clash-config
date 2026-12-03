@@ -14,7 +14,8 @@
 
   不打印密码；临时凭据文件在 VPS 上权限 600，读完即删。
 
-  想改默认值：-Sni / -Guest / -ResProtocol / -ExpectedExitIp / -OutPath。
+  默认会给 iPad 生成独立 UUID（Render 时出 ipad-link.txt + ipad-qr.png）；不要 iPad 加 -NoIpad。
+  想改默认值：-Sni / -Guest / -NoIpad / -ResProtocol / -ExpectedExitIp / -OutPath。
   退出码：0 = 配置已生成并通过校验；1 = 失败（看红色输出）。
 
 .EXAMPLE
@@ -41,6 +42,7 @@ param(
 
     [string]$Sni = 'www.microsoft.com',
     [switch]$Guest,
+    [switch]$NoIpad,
     [switch]$InstallXray,
     [string]$ExpectedExitIp = '',
 
@@ -269,6 +271,15 @@ $cfg.vps.guest.port = 8443
 if ($disc.xray.guestUuid) { $cfg.vps.guest.uuid = [string]$disc.xray.guestUuid }
 else { $cfg.vps.guest.uuid = [guid]::NewGuid().ToString() }
 
+# iPad / OneXray：默认生成独立 UUID（可单独吊销）；-NoIpad 关掉
+$cfg.ipad.enabled = (-not $NoIpad)
+$cfg.ipad.email = 'ipad'
+$cfg.ipad.name = ''
+if (-not $NoIpad) {
+    if ($disc.xray.ipadUuid) { $cfg.ipad.uuid = [string]$disc.xray.ipadUuid }
+    else { $cfg.ipad.uuid = [guid]::NewGuid().ToString() }
+}
+
 $cfg.residential.protocol = $ResProtocol
 $cfg.residential.host = $ResHost
 $cfg.residential.port = $ResPort
@@ -326,6 +337,7 @@ Write-Host ('VPS        : ' + $VpsHost + ':443（SSH ' + $SshUser + '@' + $VpsHo
 Write-Host ('住宅出口   : ' + $exitIp + '  ' + $city + '/' + $cfg.residential.country + '  ' + $ResProtocol + '://' + $ResHost + ':' + $ResPort)
 Write-Host ('浏览器     : ' + $browserMode + ' 模式，' + $profile.Timezone + ' / ' + $profile.Locale + $tzNote)
 Write-Host ('访客入口   : ' + $(if ($Guest) { '开（8443）' } else { '关' }))
+Write-Host ('iPad/OneXray: ' + $(if ($NoIpad) { '关' } else { '开（独立 UUID；Render 后生成 ipad-link.txt + ipad-qr.png）' }))
 Write-Host ''
 Write-Host '下一步：' -ForegroundColor Cyan
 Write-Host '  .\scripts\Render-All.ps1'

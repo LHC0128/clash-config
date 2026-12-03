@@ -19,6 +19,12 @@
       "uuid": "00000000-0000-4000-8000-000000000002"
     }
   },
+  "ipad": {
+    "enabled": true,
+    "email": "ipad",
+    "name": "",
+    "uuid": ""
+  },
   "residential": {
     "protocol": "socks5",
     "host": "198.51.100.20",

@@ -140,9 +140,9 @@ ss -lntp | grep -E ':443|:1080|:8443'
 - 127.0.0.1:1080（Xray socks，只给本机/SSH 隧道）
 - *:8443（可选访客）
 
-> 443 入站默认只有一个客户端（`vps.uuid`）：电脑和手机共用它。
-> `Render-All.ps1` 生成的 `build/client/xray-qr.png` 就是它的二维码，部署完成后可直接给手机 / iPad 的 OneXray 扫码；
-> 步骤见 [onexray.md](onexray.md)。
+> 443 入站的 clients 默认有两个 UUID：电脑的 `vps.uuid` 和 iPad / 手机的 `ipad.uuid`（`email: ipad`）。
+> `Render-All.ps1` 生成的 `build/client/ipad-qr.png` 是 iPad 那个独立 UUID 的二维码，部署完成后给手机 / iPad 的 OneXray 扫码；
+> 步骤见 [onexray.md](onexray.md)。不想开这个入口就把 `ipad.enabled` 改成 `false` 后重新 Render + 部署。
 
 ## 7. 验证住宅出口
 

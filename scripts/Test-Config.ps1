@@ -35,6 +35,20 @@ foreach ($pair in @(
 
 if ($cfg.vps.uuid -and $cfg.vps.uuid -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') { Err 'vps.uuid 不是合法 UUID' }
 if ($cfg.vps.guest -and $cfg.vps.guest.enabled -and $cfg.vps.guest.uuid -and $cfg.vps.guest.uuid -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') { Err 'vps.guest.uuid 不是合法 UUID' }
+
+# iPad / OneXray（默认开，独立 UUID）
+$ipadOn = $false
+if ($cfg.PSObject.Properties['ipad'] -and $cfg.ipad -and $cfg.ipad.enabled) {
+    $ipadOn = $true
+    if ([string]::IsNullOrWhiteSpace([string]$cfg.ipad.uuid)) {
+        Err 'ipad.enabled=true 但 ipad.uuid 为空：在 VPS 上执行 xray uuid，填进 config.local.json'
+    } elseif ($cfg.ipad.uuid -notmatch '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
+        Err 'ipad.uuid 不是合法 UUID'
+    } elseif ($cfg.vps.uuid -and $cfg.ipad.uuid -eq $cfg.vps.uuid) {
+        Err 'ipad.uuid 和 vps.uuid 相同：iPad 要用独立 UUID，才能单独吊销'
+    }
+    if ($cfg.ipad.email -eq 'guest1') { Err 'ipad.email 不能和访客的 guest1 相同' }
+}
 if ($cfg.vps.realityShortId -and $cfg.vps.realityShortId -notmatch '^[0-9a-fA-F]{0,16}$') { Err 'vps.realityShortId 必须是 0-16 位十六进制' }
 if ($cfg.vps.realityPublicKey -and $cfg.vps.realityPublicKey -notmatch '^[A-Za-z0-9_-]{40,64}$') { Err 'vps.realityPublicKey 看起来不是 base64url 公钥' }
 
@@ -60,6 +74,8 @@ Write-Host ('Reality    : SNI=' + $cfg.vps.sni + '  shortId=' + $cfg.vps.reality
 Write-Host ('Residential: ' + $cfg.residential.protocol + '://' + $cfg.residential.host + ':' + $cfg.residential.port + '  expected=' + $cfg.residential.expectedExitIp + '  ' + $cfg.residential.city + '/' + $cfg.residential.country)
 Write-Host ('Client     : ' + $cfg.client.nodeName + '  mixed=' + $cfg.client.mixedPort + '  controller=' + $cfg.client.controllerPort)
 Write-Host ('Browser    : ' + $cfg.browser.mode + '  ' + $cfg.browser.preferred)
+if ($ipadOn) { Write-Host ('iPad       : 开（独立 UUID；Render 后生成 ipad-link.txt + ipad-qr.png）') }
+else { Write-Host 'iPad       : 关' }
 Write-Host ''
 
 if ($errors.Count -gt 0) {

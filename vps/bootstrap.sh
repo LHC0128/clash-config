@@ -71,6 +71,7 @@ XRAY_OK=false
 XRAY_VER=""
 UUID=""
 GUEST_UUID=""
+IPAD_UUID=""
 PRIV=""
 PUB=""
 SHORTID=""
@@ -80,6 +81,7 @@ if have_xray; then
   XRAY_VER=$(xray version 2>/dev/null | head -n1 | tr -cd 'A-Za-z0-9._ -' | cut -c1-60)
   UUID=$(xray uuid 2>/dev/null | tr -d '\r\n ')
   GUEST_UUID=$(xray uuid 2>/dev/null | tr -d '\r\n ')
+  IPAD_UUID=$(xray uuid 2>/dev/null | tr -d '\r\n ')
   KEYS=$(xray x25519 2>/dev/null || true)
   PRIV=$(printf '%s\n' "$KEYS" | sed -n 's/^[[:space:]]*Private[ ]*[Kk]ey:[[:space:]]*//p' | head -n1 | tr -d '\r')
   PUB=$(printf '%s\n' "$KEYS" | sed -n 's/^[[:space:]]*Public[ ]*[Kk]ey:[[:space:]]*//p' | head -n1 | tr -d '\r')
@@ -164,7 +166,7 @@ fi
 
 cat <<JSON
 ===CLASH-BOOTSTRAP-JSON===
-{"publicIp":"$(san "$PUB_IP")","xray":{"installed":$XRAY_OK,"version":"$(san "$XRAY_VER")","uuid":"$(san "$UUID")","guestUuid":"$(san "$GUEST_UUID")","privateKey":"$(san "$PRIV")","publicKey":"$(san "$PUB")","shortId":"$(san "$SHORTID")"},"residential":{"reachable":$RES_OK,"exitIp":"$(san "$RES_IP")","city":"$(san "$RES_CITY")","region":"$(san "$RES_REGION")","country":"$(san "$RES_COUNTRY")","error":"$(san "$RES_ERR")"}}
+{"publicIp":"$(san "$PUB_IP")","xray":{"installed":$XRAY_OK,"version":"$(san "$XRAY_VER")","uuid":"$(san "$UUID")","guestUuid":"$(san "$GUEST_UUID")","ipadUuid":"$(san "$IPAD_UUID")","privateKey":"$(san "$PRIV")","publicKey":"$(san "$PUB")","shortId":"$(san "$SHORTID")"},"residential":{"reachable":$RES_OK,"exitIp":"$(san "$RES_IP")","city":"$(san "$RES_CITY")","region":"$(san "$RES_REGION")","country":"$(san "$RES_COUNTRY")","error":"$(san "$RES_ERR")"}}
 ===END===
 JSON
 

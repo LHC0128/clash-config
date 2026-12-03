@@ -55,7 +55,9 @@
 
 | 症状 | 可能原因 | 处理 |
 |---|---|---|
-| 没生成 `xray-qr.png` | 二维码渲染失败（缺 System.Drawing / 非 Windows） | 看 Render 的 WARNING；`xray-link.txt` 仍可用，粘贴导入即可；或手动 `scripts\New-QrPng.ps1 -TextPath .\build\client\xray-link.txt -Path .\xray-qr.png` |
+| 没生成 `ipad-qr.png` | 二维码渲染失败（缺 System.Drawing / 非 Windows） | 看 Render 的 WARNING；`ipad-link.txt` 仍可用，粘贴导入即可；或手动 `scripts\New-QrPng.ps1 -TextPath .\build\client\ipad-link.txt -Path .\ipad-qr.png` |
+| Render 报 `ipad.uuid 为空` / `不是合法 UUID` | `ipad.enabled=true` 但 UUID 没填 | VPS 上 `xray uuid` 填进 `ipad.uuid`，或重跑 `Init-Config.ps1` |
+| Render 报 `ipad.uuid 不能和 vps.uuid 相同` | iPad 复用了电脑的 UUID | 生成独立 UUID（这样能单独吊销） |
 | 扫码后连上但所有网页打不开 | OneXray 默认 Smart Routing 把大陆站点直连，或客户端不支持 REALITY ML-KEM | 路由改 **All traffic through VPN**；老客户端换 OneXray |
 | `ipleak.net` 不是住宅 IP | 服务端没部署新配置 / 分流未命中 | 先确认 443 已部署、节点能通；VPS 上从 1080 探测住宅出口 |
 | `api.ipify.org` 不是 VPS IP | 流量没全量进 VPN | 检查 OneXray 路由模式、节点是否选中 |

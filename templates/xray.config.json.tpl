@@ -13,6 +13,11 @@
           {
             "id": "{{VPS_UUID}}",
             "flow": "xtls-rprx-vision"
+          },
+          {
+            "id": "{{IPAD_UUID}}",
+            "flow": "xtls-rprx-vision",
+            "email": "{{IPAD_EMAIL}}"
           }
         ],
         "decryption": "none"
