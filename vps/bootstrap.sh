@@ -5,19 +5,22 @@
 #   bash bootstrap.sh                    # 没有参数时，按提示输入住宅代理的 5 个值（密码不回显）
 #   bash bootstrap.sh /tmp/env.txt       # 从文件读（由 scripts/Init-Config.ps1 生成，权限 600，读完即删）
 #   bash bootstrap.sh --install-xray     # VPS 上没装 xray 时，用官方脚本装
+#   bash bootstrap.sh --install-hy2      # 装 Hysteria2 依赖（certbot + sing-box，并放行 80/tcp、443/udp、8443/udp）
 #
-# 只读：不修改 /usr/local/etc/xray/config.json，也不重启任何服务。
+# 只读：不修改 /usr/local/etc/xray/config.json，也不重启 xray 服务。
 # 输出：一段带标记的 JSON，Windows 上的 scripts/Init-Config.ps1 会解析它。
 
 set -uo pipefail
 umask 077
 
 INSTALL_XRAY=0
+INSTALL_HY2=0
 ENVFILE=""
 
 for a in "$@"; do
   case "$a" in
     --install-xray) INSTALL_XRAY=1 ;;
+    --install-hy2) INSTALL_HY2=1 ;;
     -h|--help)
       sed -n '2,12p' "$0"
       exit 0
@@ -65,6 +68,29 @@ if ! have_xray && [ "$INSTALL_XRAY" = "1" ]; then
   echo "[bootstrap] VPS 上没有 xray，执行官方安装脚本..." >&2
   bash -c "$(curl -fsSL https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install >&2 \
     || echo "[bootstrap] Xray 安装失败" >&2
+fi
+
+if [ "$INSTALL_HY2" = "1" ]; then
+  echo "[bootstrap] 安装 Hysteria2 依赖：certbot + sing-box（默认入口，证书用 Let's Encrypt）" >&2
+  if ! command -v certbot >/dev/null 2>&1; then
+    if command -v apt-get >/dev/null 2>&1; then
+      apt-get update -y >/dev/null 2>&1 || true
+      DEBIAN_FRONTEND=noninteractive apt-get install -y certbot >&2 || echo "[bootstrap] certbot 安装失败：手动 apt-get install -y certbot" >&2
+    else
+      echo "[bootstrap] 非 Debian/Ubuntu：请手动安装 certbot" >&2
+    fi
+  fi
+  if ! command -v sing-box >/dev/null 2>&1; then
+    curl -fsSL https://sing-box.app/install.sh | sh >&2 || echo "[bootstrap] sing-box 安装失败：手动执行 curl -fsSL https://sing-box.app/install.sh | sh" >&2
+    # 官方包会带一个默认 sing-box.service（无配置会启动失败）；本项目用独立的 sing-box-hy2.service
+    systemctl disable --now sing-box >/dev/null 2>&1 || true
+  fi
+  if command -v ufw >/dev/null 2>&1; then
+    ufw allow 80/tcp >/dev/null 2>&1 || true
+    ufw allow 443/udp >/dev/null 2>&1 || true
+    ufw allow 8443/udp >/dev/null 2>&1 || true
+  fi
+  echo "[bootstrap] certbot: $(command -v certbot || echo 未安装)  sing-box: $(command -v sing-box || echo 未安装)" >&2
 fi
 
 XRAY_OK=false

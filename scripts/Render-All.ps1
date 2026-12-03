@@ -5,6 +5,9 @@
 .DESCRIPTION
   只生成 build/ 下的文件，不改系统、不连 VPS。
   默认还会生成 build/client/ipad-link.txt 和 ipad-qr.png（443 入站的独立 iPad UUID，OneXray 扫码用；ipad.enabled=false 可关）。
+  默认还会生成 Hysteria2（QUIC/UDP）入口：build/vps/sing-box.json + build/vps/sing-box-hy2.service
+  （服务端 sing-box 旁路），以及 build/client/hy2-link.txt + hy2-qr.png（UDP 443/8443 两个客户端入口；hy2.enabled=false 可关）。
+  客户端 profile 里会多一个 ENTRY 选择组（VPS / VPS-HY2 / VPS-HY2-8443），Claude/AI/PROXY 都跟随它。
   生成后由 Install-All.ps1 安装客户端，或按 docs/vps.md 部署服务端。
 .EXAMPLE
   .\scripts\Render-All.ps1
@@ -115,6 +118,65 @@ if (-not $ipadName) { $ipadName = $node + '-iPad' }
 $uid = [string]$cfg.client.profileUid
 $epoch = [string][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 
+# ---- Hysteria2（QUIC/UDP）入口：默认生成；hy2.enabled=false 可关 -----------------
+$hy2Enabled = $false
+$hy2Port = 443
+$hy2AltPort = 8443
+$hy2BridgePort = 10080
+$hy2Password = ''
+$hy2CertDomain = ''
+$hy2CertPath = ''
+$hy2KeyPath = ''
+$hy2NodeName = $node + '-HY2'
+$hy2AltNodeName = $node + '-HY2-' + [string]$hy2AltPort
+$hy2ProxyBlock = ''
+$entryGroup = 'ENTRY'
+if ($cfg.client.PSObject.Properties['entryGroup'] -and -not [string]::IsNullOrWhiteSpace([string]$cfg.client.entryGroup)) {
+    $entryGroup = [string]$cfg.client.entryGroup
+    if ($entryGroup -notmatch '^[A-Za-z0-9_-]+$') { throw 'client.entryGroup 只能包含字母、数字、下划线、短横线。' }
+}
+if ($cfg.PSObject.Properties['hy2'] -and $cfg.hy2 -and $cfg.hy2.enabled) {
+    $hy2Enabled = $true
+    Req $cfg.hy2.password 'hy2.password'
+    $hy2Password = [string]$cfg.hy2.password
+    if ($hy2Password -like 'REPLACE*') {
+        throw 'hy2.password 还是 REPLACE 占位符：运行 scripts/Init-Config.ps1 重新生成（随机密码），或手工填一个至少 16 位的密码。'
+    }
+    if ($hy2Password.Length -lt 12) { throw 'hy2.password 至少 12 位（它就是这个入口的密码）。' }
+    if ($cfg.hy2.port) { $hy2Port = [int]$cfg.hy2.port }
+    if ($hy2Port -lt 1 -or $hy2Port -gt 65535) { throw 'hy2.port 不是合法端口。' }
+    if ($cfg.hy2.altPort) { $hy2AltPort = [int]$cfg.hy2.altPort }
+    if ($hy2AltPort -lt 1 -or $hy2AltPort -gt 65535 -or $hy2AltPort -eq $hy2Port) { throw 'hy2.altPort 必须是和 hy2.port 不同的合法端口。' }
+    $hy2AltNodeName = $node + '-HY2-' + [string]$hy2AltPort
+    $hy2CertDomain = [string]$cfg.hy2.certDomain
+    if ([string]::IsNullOrWhiteSpace($hy2CertDomain)) {
+        if ([string]$cfg.vps.host -match '^\d{1,3}(\.\d{1,3}){3}$') {
+            $hy2CertDomain = ([string]$cfg.vps.host).Replace('.', '-') + '.sslip.io'
+        } else {
+            throw 'hy2.certDomain 为空：VPS 是域名时请填一个解析到该 VPS 的域名（Let''s Encrypt 证书用）。'
+        }
+    }
+    if ($hy2CertDomain -notmatch '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$') { throw ('hy2.certDomain 不合法：' + $hy2CertDomain) }
+    $hy2CertPath = if ($cfg.hy2.certPath) { [string]$cfg.hy2.certPath } else { '/etc/letsencrypt/live/' + $hy2CertDomain + '/fullchain.pem' }
+    $hy2KeyPath = if ($cfg.hy2.keyPath) { [string]$cfg.hy2.keyPath } else { '/etc/letsencrypt/live/' + $hy2CertDomain + '/privkey.pem' }
+
+    # 客户端 mihomo 的两个 Hysteria2 节点（UDP 443 主 / UDP 8443 备）
+    $nodeLines = New-Object System.Collections.ArrayList
+    [void]$nodeLines.Add('  # ---------------- 入口 2/3：Hysteria2（QUIC/UDP；蜂窝/丢包网络用） ----------------')
+    foreach ($pair in @(@($hy2NodeName, $hy2Port), @($hy2AltNodeName, $hy2AltPort))) {
+        [void]$nodeLines.Add('  - name: "' + $pair[0] + '"')
+        [void]$nodeLines.Add('    type: hysteria2')
+        [void]$nodeLines.Add('    server: ' + (Q ([string]$cfg.vps.host)))
+        [void]$nodeLines.Add('    port: ' + [string]$pair[1])
+        [void]$nodeLines.Add('    password: ' + (Q $hy2Password))
+        [void]$nodeLines.Add('    sni: ' + (Q $hy2CertDomain))
+        [void]$nodeLines.Add('    alpn: ["h3"]')
+        [void]$nodeLines.Add('')
+    }
+    $hy2ProxyBlock = ($nodeLines -join "`n")
+}
+$entryMembers = if ($hy2Enabled) { '"' + $node + '", "' + $hy2NodeName + '", "' + $hy2AltNodeName + '"' } else { '"' + $node + '"' }
+
 $mihomoMap = @{
     'MIXED_PORT'      = [string]$cfg.client.mixedPort
     'NODE_NAME'       = $node
@@ -125,14 +187,19 @@ $mihomoMap = @{
     'REALITY_PUBKEY'  = [string]$cfg.vps.realityPublicKey
     'REALITY_SHORTID' = [string]$cfg.vps.realityShortId
     'PROXY_GROUP'     = [string]$cfg.client.proxyGroup
+    'ENTRY_GROUP'     = $entryGroup
+    'ENTRY_MEMBERS'   = $entryMembers
+    'HY2_PROXY_BLOCK' = $hy2ProxyBlock
 }
 $mihomo = Render (Join-Path $Templates 'mihomo.yaml.tpl') $mihomoMap
 Write-Text (Join-Path $profilesOut ($uid + '.yaml')) $mihomo
 
 $script = Render (Join-Path $Templates 'Script.js') @{
-    'NODE_NAME'    = $node
-    'CLAUDE_GROUP' = [string]$cfg.client.claudeGroup
-    'AI_GROUP'     = [string]$cfg.client.aiGroup
+    'NODE_NAME'     = $node
+    'CLAUDE_GROUP'  = [string]$cfg.client.claudeGroup
+    'AI_GROUP'      = [string]$cfg.client.aiGroup
+    'ENTRY_GROUP'   = $entryGroup
+    'ENTRY_MEMBERS' = $entryMembers
 }
 $script = $script.Replace('MATCH,PROXY', ('MATCH,' + [string]$cfg.client.proxyGroup))
 Write-Text (Join-Path $profilesOut 'Script.js') $script
@@ -144,6 +211,7 @@ $profilesMap = @{
     'PROXY_GROUP'   = [string]$cfg.client.proxyGroup
     'CLAUDE_GROUP'  = [string]$cfg.client.claudeGroup
     'AI_GROUP'      = [string]$cfg.client.aiGroup
+    'ENTRY_GROUP'   = $entryGroup
     'UPDATED'       = $epoch
 }
 $profiles = Render (Join-Path $Templates 'profiles.yaml.tpl') $profilesMap
@@ -190,6 +258,7 @@ $vpsMap = @{
     'IPAD_UUID'          = $ipadUuid
     'IPAD_EMAIL'         = $ipadEmail
     'SOCKS_PORT'         = [string]$cfg.browser.tunnelRemotePort
+    'HY2_BRIDGE_PORT'    = [string]$hy2BridgePort
     'RES_HOST'           = [string]$cfg.residential.host
     'RES_PORT'           = [string]$cfg.residential.port
     'RES_USER'           = [string]$cfg.residential.username
@@ -244,6 +313,45 @@ if ($ipadEnabled) {
     }
 }
 
+# ---- Hysteria2 服务端配置（sing-box 旁路）+ 链接 / 二维码 -------------------
+$hy2LinkPath = ''
+$hy2QrPath = ''
+$hy2ServicePath = ''
+$singBoxPath = ''
+if ($hy2Enabled) {
+    $sbMap = @{
+        'HY2_PORT'        = [string]$hy2Port
+        'HY2_ALT_PORT'    = [string]$hy2AltPort
+        'HY2_PASSWORD'    = $hy2Password
+        'HY2_CERT_DOMAIN' = $hy2CertDomain
+        'HY2_CERT_PATH'   = $hy2CertPath
+        'HY2_KEY_PATH'    = $hy2KeyPath
+        'HY2_BRIDGE_PORT' = [string]$hy2BridgePort
+    }
+    $sbText = Render (Join-Path $Templates 'sing-box.hy2.json.tpl') $sbMap
+    try { $null = $sbText | ConvertFrom-Json } catch { throw ('生成的 sing-box 配置不是合法 JSON：' + $_.Exception.Message) }
+    $singBoxPath = Join-Path $vpsOut 'sing-box.json'
+    Write-Text $singBoxPath $sbText
+    $hy2ServicePath = Join-Path $vpsOut 'sing-box-hy2.service'
+    Copy-Item -LiteralPath (Join-Path $Templates 'sing-box-hy2.service') -Destination $hy2ServicePath -Force
+
+    $hy2LinkPath = Join-Path $clientOut 'hy2-link.txt'
+    $escPass = [uri]::EscapeDataString($hy2Password)
+    $escSni = [uri]::EscapeDataString($hy2CertDomain)
+    $l1 = 'hysteria2://' + $escPass + '@' + $cfg.vps.host + ':' + [string]$hy2Port + '/?sni=' + $escSni + '&alpn=h3#' + [uri]::EscapeDataString($hy2NodeName)
+    $l2 = 'hysteria2://' + $escPass + '@' + $cfg.vps.host + ':' + [string]$hy2AltPort + '/?sni=' + $escSni + '&alpn=h3#' + [uri]::EscapeDataString($hy2AltNodeName)
+    Write-Text $hy2LinkPath ($l1 + "`n" + $l2 + "`n")
+
+    $hy2QrPath = Join-Path $clientOut 'hy2-qr.png'
+    try {
+        & (Join-Path $Root 'scripts\New-QrPng.ps1') -Text $l1 -Path $hy2QrPath -Scale 8 | Out-Null
+        if (-not (Test-Path -LiteralPath $hy2QrPath)) { throw '没有生成 PNG' }
+    } catch {
+        $hy2QrPath = ''
+        Write-Warning ('Hysteria2 二维码生成失败（hy2-link.txt 仍可用）：' + $_.Exception.Message)
+    }
+}
+
 # ---- 摘要（不写密码） ------------------------------------------------------
 $ipadSummary = '关闭'
 if ($ipadEnabled) {
@@ -251,14 +359,20 @@ if ($ipadEnabled) {
     if ($ipadQrPath) { $ipadSummary = $ipadSummary + ' / ' + (Split-Path -Leaf $ipadQrPath) }
     else { $ipadSummary = $ipadSummary + ' / 二维码失败' }
 }
+$hy2Summary = '关闭'
+if ($hy2Enabled) {
+    $hy2Summary = $hy2NodeName + ' udp/' + [string]$hy2Port + ' + ' + $hy2AltNodeName + ' udp/' + [string]$hy2AltPort + '  ' + (Split-Path -Leaf $hy2LinkPath)
+    if ($hy2QrPath) { $hy2Summary = $hy2Summary + ' / ' + (Split-Path -Leaf $hy2QrPath) }
+}
 $summary = @(
     'Clash config build',
     ('VPS            : ' + $cfg.vps.host + ':' + $cfg.vps.port + '  SNI=' + $cfg.vps.sni),
     ('SSH            : ' + $cfg.vps.sshUser + '@' + $cfg.vps.host + ':' + $cfg.vps.sshPort + '  alias=' + $cfg.vps.sshAlias),
     ('Residential    : ' + $cfg.residential.protocol + '://' + $cfg.residential.host + ':' + $cfg.residential.port + '  expected=' + $cfg.residential.expectedExitIp),
-    ('Node / groups  : ' + $node + ' / ' + $cfg.client.proxyGroup + ', ' + $cfg.client.claudeGroup + ', ' + $cfg.client.aiGroup),
+    ('Node / groups  : ' + $node + ' / ' + $cfg.client.proxyGroup + ', ' + $entryGroup + ', ' + $cfg.client.claudeGroup + ', ' + $cfg.client.aiGroup),
     ('Browser        : mode=' + $mode + ' preferred=' + $cfg.browser.preferred + ' proxy=' + $proxyUrl),
     ('iPad / OneXray  : ' + $ipadSummary),
+    ('HY2 / ENTRY     : ' + $hy2Summary),
     ('Client build   : ' + $clientOut),
     ('VPS build      : ' + $vpsOut),
     ''
@@ -270,5 +384,10 @@ if ($ipadEnabled) {
     Log ('iPad 链接：' + $ipadLinkPath)
     if ($ipadQrPath) { Log ('iPad 二维码：' + $ipadQrPath) }
 }
+if ($hy2Enabled) {
+    Log ('Hysteria2 链接：' + $hy2LinkPath)
+    if ($hy2QrPath) { Log ('Hysteria2 二维码：' + $hy2QrPath) }
+    Log ('sing-box 配置：' + $singBoxPath + '（另附 sing-box-hy2.service）')
+}
 Log ('已生成：' + (Join-Path $vpsOut 'config.json'))
-Log '下一步：按 docs/vps.md 部署服务端，然后运行 scripts/Install-All.ps1（管理员）。'
+Log '下一步：按 docs/vps.md 部署服务端（Xray + sing-box/HY2），然后运行 scripts/Install-All.ps1（管理员）。'

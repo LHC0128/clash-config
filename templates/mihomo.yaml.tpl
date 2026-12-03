@@ -1,6 +1,11 @@
 # ============================================================================
 # 由 scripts/Render-All.ps1 从 templates/mihomo.yaml.tpl 生成
 # 不要直接编辑 build/ 下的文件；改 config.local.json 后重新生成
+#
+# 入口：
+#   {{NODE_NAME}}         VLESS + REALITY / TCP 443（默认）
+#   Hysteria2 / UDP 443 + UDP 8443（config.local.json 里 hy2.enabled=true 时生成）
+# 用 {{ENTRY_GROUP}} 组在 TCP 与 UDP 入口之间手动切换；Claude/AI 组都跟随 {{ENTRY_GROUP}}。
 # ============================================================================
 mixed-port: {{MIXED_PORT}}
 allow-lan: false
@@ -15,6 +20,7 @@ profile:
   store-fake-ip: true
 
 proxies:
+  # ---------------- 入口 1：VLESS + REALITY（TCP） ----------------
   - name: "{{NODE_NAME}}"
     type: vless
     server: {{VPS_HOST}}
@@ -31,13 +37,17 @@ proxies:
       public-key: "{{REALITY_PUBKEY}}"
       short-id: "{{REALITY_SHORTID}}"
       support-x25519mlkem768: true
-
+{{HY2_PROXY_BLOCK}}
 proxy-groups:
-  # 最终出口组：只包含你的 VPS 节点。
-  # Claude / AI / 直连等规则由全局扩展脚本 Script.js 注入。
+  # 入口切换组：TCP（VLESS）与 UDP（Hysteria2）之间手动切换；成员全是服务器节点，无 DIRECT。
+  - name: "{{ENTRY_GROUP}}"
+    type: select
+    proxies: [{{ENTRY_MEMBERS}}]
+
+  # 最终出口组：只包含入口组（Claude / AI / 国内直连等规则由全局扩展脚本 Script.js 注入）
   - name: "{{PROXY_GROUP}}"
     type: select
-    proxies: ["{{NODE_NAME}}"]
+    proxies: ["{{ENTRY_GROUP}}"]
 
 rules:
   # 其余规则由 Script.js 注入

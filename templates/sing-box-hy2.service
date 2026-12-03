@@ -1,0 +1,15 @@
+[Unit]
+Description=sing-box Hysteria2 sidecar (hysteria2 in -> local xray socks)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/sing-box run -c /etc/sing-box/hy2.json
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=1048576
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

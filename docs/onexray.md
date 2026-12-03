@@ -134,11 +134,13 @@ OneXray 默认的 **Smart Routing** 会把中国大陆站点**直连**（Direct 
 | 只停掉手机，电脑不受影响 | `ipad.enabled` 改成 `false` → `Render-All.ps1` → 部署；443 里就只剩电脑的 UUID |
 | 换一个手机 UUID（旧二维码作废） | VPS 上 `xray uuid` → 改 `ipad.uuid` → Render → 部署 → 重新生成二维码 → 手机重新导入 |
 | 全部重置 | 同时换 `vps.uuid` 和 `ipad.uuid`，电脑和手机都重新导入 |
+| 换 HY2 密码（旧 HY2 链接作废） | 改 `hy2.password` → 重新 Render → 重新部署 → 手机重新导入 `hy2-link.txt`（TCP 链接不受影响） |
 
 部署见 [vps.md](vps.md)（或直接用 `vps/deploy.sh`）。
 
-> 如果你自己还配了 **Hysteria2** 入口，OneXray 也支持导入（`hysteria2://...`，需要证书校验、不能 `insecure`）。
-> 本模板默认只生成 Xray（VLESS+REALITY）的链接和二维码，不包含 Hysteria2 服务端配置。
+> **本模板默认也生成 Hysteria2（QUIC/UDP）入口**：`build/client/hy2-link.txt`（UDP 443 + 8443 两条）和 `hy2-qr.png`。
+> 手机在蜂窝网络下慢时，在 OneXray 里切到 HY2 节点即可（证书是 Let's Encrypt，正常校验，不需要 insecure）。
+> 架构、部署与回滚见 [hysteria2.md](hysteria2.md)；不想要就 `hy2.enabled=false` 后重新 Render。
 
 ## 12. 常见问题
 

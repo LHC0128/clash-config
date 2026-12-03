@@ -49,6 +49,29 @@ if ($cfg.PSObject.Properties['ipad'] -and $cfg.ipad -and $cfg.ipad.enabled) {
     }
     if ($cfg.ipad.email -eq 'guest1') { Err 'ipad.email 不能和访客的 guest1 相同' }
 }
+# Hysteria2（QUIC/UDP）：默认开；证书域名默认由 VPS IP 推出
+$hy2On = $false
+if ($cfg.PSObject.Properties['hy2'] -and $cfg.hy2 -and $cfg.hy2.enabled) {
+    $hy2On = $true
+    if ([string]::IsNullOrWhiteSpace([string]$cfg.hy2.password) -or [string]$cfg.hy2.password -like 'REPLACE*') {
+        Err 'hy2.enabled=true 但 hy2.password 为空/占位符：运行 Init-Config.ps1 重新生成，或手工填一个至少 16 位的密码'
+    } elseif (([string]$cfg.hy2.password).Length -lt 12) {
+        Err 'hy2.password 至少 12 位'
+    }
+    foreach ($p in @(@('hy2.port', $cfg.hy2.port), @('hy2.altPort', $cfg.hy2.altPort))) {
+        if (-not (IsPort $p[1])) { Err ($p[0] + ' 不是 1-65535 的端口') }
+    }
+    if ($cfg.hy2.port -and $cfg.hy2.altPort -and [int]$cfg.hy2.port -eq [int]$cfg.hy2.altPort) { Err 'hy2.altPort 不能和 hy2.port 相同' }
+    $hy2Domain = [string]$cfg.hy2.certDomain
+    if (-not $hy2Domain) {
+        if ([string]$cfg.vps.host -match '^\d{1,3}(\.\d{1,3}){3}$') {
+            $hy2Domain = ([string]$cfg.vps.host).Replace('.', '-') + '.sslip.io'
+        } else {
+            Err 'hy2.certDomain 为空且 vps.host 不是 IP：请填一个解析到 VPS 的域名（Let''s Encrypt 证书用）'
+        }
+    }
+    if ($hy2Domain -and $hy2Domain -notmatch '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$') { Err ('hy2.certDomain 不合法：' + $hy2Domain) }
+}
 if ($cfg.vps.realityShortId -and $cfg.vps.realityShortId -notmatch '^[0-9a-fA-F]{0,16}$') { Err 'vps.realityShortId 必须是 0-16 位十六进制' }
 if ($cfg.vps.realityPublicKey -and $cfg.vps.realityPublicKey -notmatch '^[A-Za-z0-9_-]{40,64}$') { Err 'vps.realityPublicKey 看起来不是 base64url 公钥' }
 
@@ -76,6 +99,8 @@ Write-Host ('Client     : ' + $cfg.client.nodeName + '  mixed=' + $cfg.client.mi
 Write-Host ('Browser    : ' + $cfg.browser.mode + '  ' + $cfg.browser.preferred)
 if ($ipadOn) { Write-Host ('iPad       : 开（独立 UUID；Render 后生成 ipad-link.txt + ipad-qr.png）') }
 else { Write-Host 'iPad       : 关' }
+if ($hy2On) { Write-Host ('Hysteria2  : 开（UDP ' + $cfg.hy2.port + ' + ' + $cfg.hy2.altPort + '；Render 后生成 hy2-link.txt + sing-box.json）') }
+else { Write-Host 'Hysteria2  : 关' }
 Write-Host ''
 
 if ($errors.Count -gt 0) {

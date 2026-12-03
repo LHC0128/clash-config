@@ -70,12 +70,13 @@ Claude/ChatGPT/Gemini/Google 走住宅、浏览器 SSH 隧道模式（Add-SshKey
 | SNI | `www.microsoft.com` | `-Sni` |
 | 访客入口 8443 | 关闭 | `-Guest` |
 | iPad / 手机（OneXray） | 默认开：443 加独立 UUID（`email: ipad`），生成 `ipad-link.txt` + `ipad-qr.png` | `-NoIpad` |
+| Hysteria2（QUIC/UDP） | 默认开：UDP 443（备 8443），随机密码，Let's Encrypt 证书（`<VPS_IP>.sslip.io` 自动推导）；生成 `sing-box.json` + `hy2-link.txt` + `hy2-qr.png` | `-NoHy2` |
 | 住宅协议 | socks5 | `-ResProtocol http` |
 | 住宅出口 IP / 城市 | 从 VPS 经住宅代理探测 | `-ExpectedExitIp` / 改 config |
 | 分流目标 | Claude + OpenAI + Gemini + Google 系 | 改 `templates/Script.js` |
 | 浏览器 | SSH 隧道模式；自动选 ego lite → Chrome；默认打开 claude403 检测页 | 改 config 的 `browser.mode`（clash 回退）/`browser.targetUrl` |
 | 时区 / 语言 | 跟住宅 IP 城市走 | 改 config 的 `browser.timezone/locale` |
-| Clash 端口 / 节点名 / 组名 / profile | 7897 / 9097 / VPS / PROXY,Claude,AI / localconfig | 改 config |
+| Clash 端口 / 节点名 / 组名 / profile | 7897 / 9097 / VPS / ENTRY,PROXY,Claude,AI / localconfig | 改 config |
 | SSH 别名 / 密钥路径 | `clash-vps` / `~/.ssh/id_ed25519_clash` | 不用问 |
 
 ### 1.2 用户答不上来时
@@ -253,6 +254,18 @@ ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json"
 
 **不要问「要不要手机二维码」**——默认就生成。二维码/链接就是凭据：私聊发，不要发群、不要放公开网盘。
 手机 UUID 是独立的：要吊销就 `ipad.enabled=false`（或换 `ipad.uuid`）→ 重新 Render + 部署，电脑不受影响。
+
+### 5.2 Hysteria2（QUIC/UDP）交付（默认开，不要额外问）
+
+`Render-All.ps1` 默认还会生成第二个入口（服务端 sing-box 旁路 + 客户端手动切换组）：
+
+- `build/vps/sing-box.json` + `build/vps/sing-box-hy2.service`：服务端配置，`vps/deploy.sh` 会自动装好；
+- `build/client/hy2-link.txt`：两条 `hysteria2://` 链接（UDP 443 主 / UDP 8443 备）；
+- `build/client/hy2-qr.png`：443 那条的二维码；
+- 客户端 profile 里多了 `ENTRY` 组：`VPS`（TCP）/ `VPS-HY2` / `VPS-HY2-8443`，`Claude`/`AI`/`PROXY` 都跟随它。
+
+部署时把证书域名（`build/summary.txt` 里的 `<VPS_IP>.sslip.io`）作为 `deploy.sh` 的第 3 个参数即可；详细说明发 [docs/hysteria2.md](docs/hysteria2.md)。
+不要 HY2 就加 `-NoHy2`（或 `hy2.enabled=false`）重新生成；默认值不需要问用户。
 
 ---
 

@@ -28,6 +28,7 @@
 - 独立 profile 的专用浏览器，强制代理、出口 IP 校验、泄漏即杀
 - 默认的 SSH 隧道模式：浏览器不经过 Clash，直接走 VPS 的 Xray socks（没有 SSH 条件可回退 Clash 模式）
 - **默认生成 iPad / 手机接入包**：443 加独立 UUID（`email: ipad`），生成 `build/client/ipad-link.txt` + `ipad-qr.png`，OneXray 扫码即用（见 [docs/onexray.md](docs/onexray.md)）
+- **默认生成 Hysteria2（QUIC/UDP）第二入口**：UDP 443（备 8443），客户端 `ENTRY` 组一键切换；证书自动用 Let's Encrypt（sslip.io），移动网络/丢包时用（见 [docs/hysteria2.md](docs/hysteria2.md)）
 
 ~~~
 你的 Windows ──TUN──► 你的 VPS（Xray / VLESS+REALITY）
@@ -58,6 +59,7 @@
 | SNI | `www.microsoft.com` |
 | 访客入口 8443 | 关闭 |
 | iPad / 手机（OneXray） | 默认开：443 加独立 UUID（`email: ipad`），生成 `ipad-link.txt` + `ipad-qr.png`；`-NoIpad` 关 |
+| Hysteria2（QUIC/UDP） | 默认开：UDP 443（备 8443），随机密码，Let's Encrypt 证书（`<VPS_IP>.sslip.io` 自动推导）；生成 `sing-box.json` + `hy2-link.txt` + `hy2-qr.png`；`-NoHy2` 关 |
 | 走住宅的流量 | Claude 系 + OpenAI + Gemini + Google 系；YouTube 例外直连 |
 | 客户端端口 | 混合 7897 / 外部控制器 9097 |
 | 节点名 / 组名 | VPS / PROXY / Claude / AI |
@@ -84,10 +86,12 @@
 
 #    这一步同时生成 build/client/ipad-link.txt 和 build/client/ipad-qr.png（手机 / iPad 扫码用）
 
-# 3) 部署 VPS（备份 → xray run -test → 替换 → 重启 → 校验 → 加只读锁）
+# 3) 部署 VPS（备份 → 校验 → 替换 → 重启 → 校验监听 → 加只读锁；HY2 证书自动签发）
 scp .\build\vps\config.json clash-vps:/tmp/xray-config.json
+scp .\build\vps\sing-box.json clash-vps:/tmp/sing-box.json
 scp .\vps\deploy.sh clash-vps:/tmp/clash-deploy.sh
-ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json"
+ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json /tmp/sing-box.json <证书域名>"
+#   证书域名在 build/summary.txt 里；不想要 HY2 就只传 /tmp/xray-config.json 一个参数
 
 # 4) 安装 Windows 客户端（管理员 PowerShell）
 .\scripts\Install-All.ps1
@@ -118,6 +122,9 @@ ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json"
 | residential | protocol / host / port / username / password | 静态住宅代理 |
 | residential | expectedExitIp / country / city | 验收用；脚本会自动探测，必须与账号资料的城市一致 |
 | client | mixedPort / controllerPort / nodeName | 本机端口、节点名 |
+| client | entryGroup | 入口切换组名，默认 `ENTRY` |
+| hy2 | enabled / port / altPort | Hysteria2 开关与 UDP 端口（默认 443 / 8443） |
+| hy2 | password / certDomain | HY2 密码；证书域名（默认由 VPS IP 推出 sslip.io，用自己的域名时填） |
 | browser | mode / preferred / targetUrl / probeUrl | tunnel（默认）或 clash；浏览器；默认打开 claude403 检测页 |
 | browser | timezone / locale | 专用浏览器下发的时区 / 语言 |
 
@@ -127,8 +134,9 @@ ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json"
 
 1. `vps/bootstrap.sh`：在 VPS 上生成 UUID / REALITY 参数，并测住宅代理的真实出口 IP 和城市（只读，不改现有配置）；
 2. `scripts/Init-Config.ps1`：把结果 + 默认值写进 config.local.json；
-3. `scripts/Render-All.ps1`：生成 build/vps/config.json；
+3. `scripts/Render-All.ps1`：生成 build/vps/config.json、build/vps/sing-box.json（HY2 默认开）；
 4. `vps/deploy.sh`：备份 → `xray run -test` → 替换 → 重启 → 校验监听 → `chattr +i` 上锁；
+   同时部署 sing-box 旁路（签发 Let's Encrypt 证书、启动 `sing-box-hy2`、放行 UDP 端口）；
 5. 在 Windows 上验证住宅出口，再装客户端。
 
 脚本会重启 xray、会改 `/usr/local/etc/xray/config.json`；**agent 必须先得到用户同意**，并且不要动 SSH / 防火墙 / 其它服务。

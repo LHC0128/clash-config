@@ -60,6 +60,24 @@
       }
     },
     {
+      "tag": "hy2-bridge",
+      "listen": "127.0.0.1",
+      "port": {{HY2_BRIDGE_PORT}},
+      "protocol": "socks",
+      "settings": {
+        "auth": "noauth",
+        "udp": false
+      },
+      "sniffing": {
+        "enabled": true,
+        "destOverride": [
+          "http",
+          "tls"
+        ],
+        "routeOnly": false
+      }
+    },
+    {
       "tag": "guest-8443",
       "listen": "0.0.0.0",
       "port": {{GUEST_PORT}},

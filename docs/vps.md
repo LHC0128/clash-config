@@ -12,17 +12,22 @@ Windows 上先准备好 `ssh clash-vps` 免密（[../scripts/Add-SshKey.ps1](../
 # 1) 在 VPS 上生成 UUID/REALITY 参数、测住宅出口，并写好 config.local.json
 .\scripts\Init-Config.ps1 -VpsHost HOST -ResHost RES_HOST -ResPort RES_PORT -ResUser RES_USER -ResPass '<PASS>' -InstallXray
 
-# 2) 生成 build/vps/config.json
+# 2) 生成 build/vps/config.json + build/vps/sing-box.json（HY2 默认开）
 .\scripts\Render-All.ps1
 
-# 3) 部署（备份 → xray run -test → 替换 → 重启 → 校验 → chattr +i）
+# 3) 部署（备份 → xray run -test → 替换 → 重启 → 校验 → chattr +i；HY2 证书自动签发）
 scp .\build\vps\config.json clash-vps:/tmp/xray-config.json
+scp .\build\vps\sing-box.json clash-vps:/tmp/sing-box.json
 scp .\vps\deploy.sh clash-vps:/tmp/clash-deploy.sh
-ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json"
+ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json /tmp/sing-box.json <证书域名>"
 ~~~
 
 `deploy.sh` 测试/启动失败会自动回滚，成功后打印 `ss -lntp` 里的 443 / 1080。
 脚本不碰 SSH 和防火墙：**443 要在服务商面板 / ufw 里放行**（见第 5 步）。
+
+Hysteria2 部分（第二个参数）会额外：用 certbot 签发 `<证书域名>` 的证书（80/tcp 做 HTTP-01）、校验并安装
+`build/vps/sing-box.json`、创建 `sing-box-hy2.service`、装证书续期 hook、启动并校验 UDP 监听。
+不要 HY2 就只传第一个参数（部署前把 `hy2.enabled` 改成 `false` 再 Render）。
 
 下面是手动等价操作：脚本报错时照着做。
 
@@ -123,6 +128,9 @@ ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json"
 ufw allow 22/tcp
 ufw allow 443/tcp
 ufw allow 8443/tcp   # 只有启用访客入口时需要
+ufw allow 80/tcp     # 只给 Let's Encrypt 证书签发/续期用（HTTP-01）
+ufw allow 443/udp    # Hysteria2（默认开）
+ufw allow 8443/udp   # Hysteria2 备用端口（默认开）
 ufw status
 ~~~
 
@@ -138,11 +146,17 @@ ss -lntp | grep -E ':443|:1080|:8443'
 
 - *:443（Xray，VLESS+REALITY）
 - 127.0.0.1:1080（Xray socks，只给本机/SSH 隧道）
+- 127.0.0.1:10080（Xray `hy2-bridge`，只给 sing-box 旁路，外部不可达）
 - *:8443（可选访客）
+
+Hysteria2 是 UDP，用 `ss -ulnp | grep -E ':(443|8443) '` 查看（默认由 sing-box 监听 UDP 443 / 8443）。
 
 > 443 入站的 clients 默认有两个 UUID：电脑的 `vps.uuid` 和 iPad / 手机的 `ipad.uuid`（`email: ipad`）。
 > `Render-All.ps1` 生成的 `build/client/ipad-qr.png` 是 iPad 那个独立 UUID 的二维码，部署完成后给手机 / iPad 的 OneXray 扫码；
 > 步骤见 [onexray.md](onexray.md)。不想开这个入口就把 `ipad.enabled` 改成 `false` 后重新 Render + 部署。
+>
+> **Hysteria2**（默认开）：客户端用 `build/client/hy2-link.txt` / `hy2-qr.png`，详见 [hysteria2.md](hysteria2.md)；
+> 证书域名在 `build/summary.txt` 里（`<VPS_IP>.sslip.io`，也可在 `hy2.certDomain` 自定义）。
 
 ## 7. 验证住宅出口
 

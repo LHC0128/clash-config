@@ -15,11 +15,13 @@ items:
   desc: ''
   selected:
   - name: {{PROXY_GROUP}}
+    now: {{ENTRY_GROUP}}
+  - name: {{ENTRY_GROUP}}
     now: {{NODE_NAME}}
   - name: {{CLAUDE_GROUP}}
-    now: {{NODE_NAME}}
+    now: {{ENTRY_GROUP}}
   - name: {{AI_GROUP}}
-    now: {{NODE_NAME}}
+    now: {{ENTRY_GROUP}}
   updated: {{UPDATED}}
   option:
     script: Script

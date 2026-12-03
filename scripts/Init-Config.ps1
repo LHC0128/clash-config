@@ -15,7 +15,10 @@
   不打印密码；临时凭据文件在 VPS 上权限 600，读完即删。
 
   默认会给 iPad 生成独立 UUID（Render 时出 ipad-link.txt + ipad-qr.png）；不要 iPad 加 -NoIpad。
-  想改默认值：-Sni / -Guest / -NoIpad / -ResProtocol / -ExpectedExitIp / -OutPath。
+  默认会开启 Hysteria2（QUIC/UDP）入口：随机密码 + 由 VPS IP 推出的证书域名（sslip.io），
+  Render 时出 sing-box.json / hy2-link.txt / hy2-qr.png；不要 HY2 加 -NoHy2。
+  -InstallXray 会顺带安装 Hysteria2 依赖（certbot + sing-box）。
+  想改默认值：-Sni / -Guest / -NoIpad / -NoHy2 / -ResProtocol / -ExpectedExitIp / -OutPath。
   退出码：0 = 配置已生成并通过校验；1 = 失败（看红色输出）。
 
 .EXAMPLE
@@ -43,6 +46,7 @@ param(
     [string]$Sni = 'www.microsoft.com',
     [switch]$Guest,
     [switch]$NoIpad,
+    [switch]$NoHy2,
     [switch]$InstallXray,
     [string]$ExpectedExitIp = '',
 
@@ -133,6 +137,7 @@ function Invoke-RemoteDiscovery {
 
         $flag = ''
         if ($InstallXray) { $flag = ' --install-xray' }
+        if (-not $NoHy2) { $flag = $flag + ' --install-hy2' }
         $remote = 'bash /tmp/clash-bootstrap.sh /tmp/clash-bootstrap.env' + $flag + '; rc=$?; rm -f /tmp/clash-bootstrap.sh /tmp/clash-bootstrap.env; exit $rc'
         Log '在 VPS 上生成 REALITY 参数并测试住宅出口（约 10-30 秒）'
         $runArgs = @('-o', 'BatchMode=yes', $SshAlias, $remote)
@@ -280,6 +285,30 @@ if (-not $NoIpad) {
     else { $cfg.ipad.uuid = [guid]::NewGuid().ToString() }
 }
 
+# Hysteria2（QUIC/UDP）入口：默认开；-NoHy2 关。
+# 密码现场随机生成；证书域名默认由 VPS IP 推出（<ip>.sslip.io 解析到该 IP），不需要自己买域名。
+$cfg.hy2.enabled = (-not $NoHy2)
+$cfg.hy2.port = 443
+$cfg.hy2.altPort = 8443
+if (-not $NoHy2) {
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $bytes = New-Object byte[] 18
+        $rng.GetBytes($bytes)
+        $cfg.hy2.password = [Convert]::ToBase64String($bytes).Replace('+', '-').Replace('/', '_').TrimEnd('=')
+    } finally { $rng.Dispose() }
+    if ($VpsHost -match '^\d{1,3}(\.\d{1,3}){3}$') {
+        $cfg.hy2.certDomain = $VpsHost.Replace('.', '-') + '.sslip.io'
+    } else {
+        $cfg.hy2.certDomain = ''
+    }
+    $cfg.hy2.certPath = ''
+    $cfg.hy2.keyPath = ''
+} else {
+    $cfg.hy2.password = ''
+    $cfg.hy2.certDomain = ''
+}
+
 $cfg.residential.protocol = $ResProtocol
 $cfg.residential.host = $ResHost
 $cfg.residential.port = $ResPort
@@ -296,6 +325,7 @@ $cfg.client.nodeName = 'VPS'
 $cfg.client.claudeGroup = 'Claude'
 $cfg.client.aiGroup = 'AI'
 $cfg.client.proxyGroup = 'PROXY'
+$cfg.client.entryGroup = 'ENTRY'
 $cfg.client.profileUid = 'localconfig'
 $cfg.client.profileName = 'generated.yaml'
 
@@ -338,11 +368,13 @@ Write-Host ('住宅出口   : ' + $exitIp + '  ' + $city + '/' + $cfg.residentia
 Write-Host ('浏览器     : ' + $browserMode + ' 模式，' + $profile.Timezone + ' / ' + $profile.Locale + $tzNote)
 Write-Host ('访客入口   : ' + $(if ($Guest) { '开（8443）' } else { '关' }))
 Write-Host ('iPad/OneXray: ' + $(if ($NoIpad) { '关' } else { '开（独立 UUID；Render 后生成 ipad-link.txt + ipad-qr.png）' }))
+Write-Host ('Hysteria2   : ' + $(if ($NoHy2) { '关' } else { '开（UDP 443 + 8443；Render 后生成 hy2-link.txt + sing-box 配置；证书域名 ' + $cfg.hy2.certDomain + '）' }))
 Write-Host ''
 Write-Host '下一步：' -ForegroundColor Cyan
 Write-Host '  .\scripts\Render-All.ps1'
 Write-Host ('  scp .\build\vps\config.json ' + $SshAlias + ':/tmp/xray-config.json')
+if (-not $NoHy2) { Write-Host ('  scp .\build\vps\sing-box.json ' + $SshAlias + ':/tmp/sing-box.json') }
 Write-Host ('  scp .\vps\deploy.sh ' + $SshAlias + ':/tmp/clash-deploy.sh')
-Write-Host ('  ssh ' + $SshAlias + ' "bash /tmp/clash-deploy.sh /tmp/xray-config.json"')
+Write-Host ('  ssh ' + $SshAlias + ' "bash /tmp/clash-deploy.sh /tmp/xray-config.json' + $(if ($NoHy2) { '' } else { ' /tmp/sing-box.json' }) + '"')
 Write-Host '  .\scripts\Install-All.ps1   （管理员 PowerShell）'
 exit 0

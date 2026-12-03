@@ -4,16 +4,17 @@
 // 放在「全局扩展脚本」里：订阅更新/切换 profile 都不会覆盖，且对所有 profile 生效。
 //
 // 职责（按用户要求）：
-//   1) 策略组 Claude：手动选择、只含 {{NODE_NAME}}、无 DIRECT、无自动测速/故障转移
-//   2) Claude 域名分流 → 策略组 Claude；其余走原 MATCH,PROXY（已选中 {{NODE_NAME}}）
-//   3) DNS：fake-ip 由客户端接管；走代理的域名用 DoH 经 Claude 组发出；
+//   1) 入口组 {{ENTRY_GROUP}}：手动在 TCP(VLESS) / UDP(Hysteria2) 之间切换；成员全是服务器节点、无 DIRECT
+//   2) 策略组 Claude / AI：只引用 {{ENTRY_GROUP}}（无 DIRECT、无自动测速/故障转移）
+//   3) Claude 域名分流 → 策略组 Claude；其余走原 MATCH,PROXY（已选中 {{ENTRY_GROUP}}）
+//   4) DNS：fake-ip 由客户端接管；走代理的域名用 DoH 经 Claude 组发出；
 //      直连流量用国内 DoH（direct-nameserver）；局域网名交给系统 DNS
-//   4) sniffer：嗅探 TLS/HTTP/QUIC 并用真实域名覆盖目标，交给服务端解析
-//   5) 关闭客户端内核 IPv6（dns.ipv6 另设 false，只影响是否返回 AAAA）
-//   6) 局域网/保留地址、Tailscale(100.64.0.0/10) 与 Tailscale 进程直连，不被 TUN 接管
-//   7) 不在客户端拦截 UDP（UDP 交给节点；节点/服务端不支持时由服务端拒绝，绝不回落直连）
-//   8) TUN 的 stack/auto-route/strict-route/dns-hijack 由本脚本写死；TUN 开关仍由界面控制
-//   9) geo 数据库自动更新（168h），保证 GEOSITE/GEOIP 判定不因库过期而漂移
+//   5) sniffer：嗅探 TLS/HTTP/QUIC 并用真实域名覆盖目标，交给服务端解析
+//   6) 关闭客户端内核 IPv6（dns.ipv6 另设 false，只影响是否返回 AAAA）
+//   7) 局域网/保留地址、Tailscale(100.64.0.0/10) 与 Tailscale 进程直连，不被 TUN 接管
+//   8) 不在客户端拦截 UDP（UDP 交给节点；节点/服务端不支持时由服务端拒绝，绝不回落直连）
+//   9) TUN 的 stack/auto-route/strict-route/dns-hijack 由本脚本写死；TUN 开关仍由界面控制
+//  10) geo 数据库自动更新（168h），保证 GEOSITE/GEOIP 判定不因库过期而漂移
 // =============================================================================
 
 function main(config, profileName) {
@@ -23,28 +24,35 @@ function main(config, profileName) {
   var CLAUDE_GROUP = "{{CLAUDE_GROUP}}";
   var AI_GROUP = "{{AI_GROUP}}";
   var NODE = "{{NODE_NAME}}";
+  var ENTRY_GROUP = "{{ENTRY_GROUP}}";
+  var ENTRY_MEMBERS = [{{ENTRY_MEMBERS}}];
 
   if (!config || typeof config !== "object") return config;
 
-  // ---------------------------------------------------------------- 1) 策略组 Claude
-  // 手动选择、成员只有 {{NODE_NAME}}；不建 DIRECT、不用 url-test/fallback
+  // ---------------------------------------------------------------- 1) 策略组：入口组 + Claude / AI
+  // {{ENTRY_GROUP}}：只含服务器节点（VLESS 与 Hysteria2）；无 DIRECT、不用 url-test/fallback
   var groups = Array.isArray(config["proxy-groups"]) ? config["proxy-groups"] : [];
   var kept = [];
   for (var i = 0; i < groups.length; i++) {
     var g = groups[i];
-    if (g && (g.name === CLAUDE_GROUP || g.name === AI_GROUP)) continue; // 幂等：去掉同名旧定义
+    if (g && (g.name === CLAUDE_GROUP || g.name === AI_GROUP || g.name === ENTRY_GROUP)) continue; // 幂等：去掉同名旧定义
     kept.push(g);
   }
   kept.unshift({
+    name: ENTRY_GROUP,
+    type: "select",
+    proxies: ENTRY_MEMBERS
+  });
+  kept.unshift({
     name: CLAUDE_GROUP,
     type: "select",
-    proxies: [NODE]
+    proxies: [ENTRY_GROUP]
   });
-  // AI 组：ChatGPT / Gemini / Google 系，手动选择、只含 {{NODE_NAME}}（与 Claude 组独立）
+  // AI 组：ChatGPT / Gemini / Google 系，跟随入口组、与 Claude 组独立
   kept.push({
     name: AI_GROUP,
     type: "select",
-    proxies: [NODE]
+    proxies: [ENTRY_GROUP]
   });
   config["proxy-groups"] = kept;
 

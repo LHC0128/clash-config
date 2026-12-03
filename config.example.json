@@ -1,5 +1,5 @@
 {
-  "_readme": "一般不用手填：运行 scripts/Init-Config.ps1 自动生成 config.local.json。只有手工微调时才复制本文件修改；config.local.json 含密钥，已被 .gitignore 忽略。所有 203.0.113.x / 198.51.100.x / REPLACE_* 都是文档示例，必须换掉。",
+  "_readme": "一般不用手填：运行 scripts/Init-Config.ps1 自动生成 config.local.json。只有手工微调时才复制本文件修改；config.local.json 含密钥，已被 .gitignore 忽略。所有 203.0.113.x / 198.51.100.x / REPLACE_* 都是文档示例，必须换掉。hy2 段默认由 Init-Config 生成（密码随机、证书域名默认由 VPS IP 推出），一般不用改。",
   "vps": {
     "host": "203.0.113.10",
     "publicIp": "203.0.113.10",
@@ -25,6 +25,15 @@
     "name": "",
     "uuid": ""
   },
+  "hy2": {
+    "enabled": true,
+    "port": 443,
+    "altPort": 8443,
+    "password": "REPLACE_HY2_PASSWORD",
+    "certDomain": "",
+    "certPath": "",
+    "keyPath": ""
+  },
   "residential": {
     "protocol": "socks5",
     "host": "198.51.100.20",
@@ -44,7 +53,8 @@
     "aiGroup": "AI",
     "proxyGroup": "PROXY",
     "profileUid": "localconfig",
-    "profileName": "generated.yaml"
+    "profileName": "generated.yaml",
+    "entryGroup": "ENTRY"
   },
   "browser": {
     "enabled": true,
