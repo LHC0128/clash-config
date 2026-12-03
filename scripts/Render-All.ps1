@@ -4,6 +4,7 @@
   读取 config.local.json，生成 Clash Verge profile、Script.js、launcher.config.json 和 Xray 服务端配置。
 .DESCRIPTION
   只生成 build/ 下的文件，不改系统、不连 VPS。
+  默认还会生成 build/client/xray-link.txt 和 xray-qr.png（主节点的 vless 链接与二维码，手机 / iPad 的 OneXray 扫码用）。
   生成后由 Install-All.ps1 安装客户端，或按 docs/vps.md 部署服务端。
 .EXAMPLE
   .\scripts\Render-All.ps1
@@ -193,6 +194,25 @@ if (-not $cfg.vps.guest.enabled) {
 }
 Write-Text (Join-Path $vpsOut 'config.json') ($vps | ConvertTo-Json -Depth 30)
 
+# ---- Xray 节点链接 + 二维码（默认生成，手机 / iPad 的 OneXray 扫码用） -------
+$nodeLink = 'vless://' + $cfg.vps.uuid + '@' + $cfg.vps.host + ':' + [string]$cfg.vps.port +
+    '?encryption=none&flow=xtls-rprx-vision&security=reality&sni=' + [uri]::EscapeDataString([string]$cfg.vps.sni) +
+    '&fp=chrome&pbk=' + $cfg.vps.realityPublicKey + '&sid=' + $cfg.vps.realityShortId +
+    '&type=tcp&headerType=none#' + [uri]::EscapeDataString($node)
+$linkPath = Join-Path $clientOut 'xray-link.txt'
+Write-Text $linkPath ($nodeLink + "`n")
+
+$qrPath = Join-Path $clientOut 'xray-qr.png'
+try {
+    & (Join-Path $Root 'scripts\New-QrPng.ps1') -TextPath $linkPath -Path $qrPath -Scale 8 | Out-Null
+    if (-not (Test-Path -LiteralPath $qrPath)) { throw '没有生成 PNG' }
+} catch {
+    $qrPath = ''
+    Write-Warning ('二维码生成失败（xray-link.txt 仍可用）：' + $_.Exception.Message)
+}
+$qrSummary = '生成失败'
+if ($qrPath) { $qrSummary = Split-Path -Leaf $qrPath }
+
 # ---- 摘要（不写密码） ------------------------------------------------------
 $summary = @(
     'Clash config build',
@@ -201,6 +221,7 @@ $summary = @(
     ('Residential    : ' + $cfg.residential.protocol + '://' + $cfg.residential.host + ':' + $cfg.residential.port + '  expected=' + $cfg.residential.expectedExitIp),
     ('Node / groups  : ' + $node + ' / ' + $cfg.client.proxyGroup + ', ' + $cfg.client.claudeGroup + ', ' + $cfg.client.aiGroup),
     ('Browser        : mode=' + $mode + ' preferred=' + $cfg.browser.preferred + ' proxy=' + $proxyUrl),
+    ('Node link / QR  : ' + (Split-Path -Leaf $linkPath) + ' / ' + $qrSummary),
     ('Client build   : ' + $clientOut),
     ('VPS build      : ' + $vpsOut),
     ''
@@ -208,5 +229,7 @@ $summary = @(
 Write-Text (Join-Path $OutDir 'summary.txt') $summary
 
 Log ('已生成：' + $clientOut)
+Log ('节点链接：' + $linkPath)
+if ($qrPath) { Log ('节点二维码：' + $qrPath) }
 Log ('已生成：' + (Join-Path $vpsOut 'config.json'))
 Log '下一步：按 docs/vps.md 部署服务端，然后运行 scripts/Install-All.ps1（管理员）。'

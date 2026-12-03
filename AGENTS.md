@@ -69,6 +69,7 @@ Claude/ChatGPT/Gemini/Google 走住宅、浏览器 SSH 隧道模式（Add-SshKey
 | UUID / REALITY 公私钥 / shortId | 在 VPS 上用 `xray` 生成 | 不用问 |
 | SNI | `www.microsoft.com` | `-Sni` |
 | 访客入口 8443 | 关闭 | `-Guest` |
+| 手机扫码（OneXray） | 默认生成 `build/client/xray-link.txt` + `xray-qr.png`（主节点，一个就够） | 不用问 |
 | 住宅协议 | socks5 | `-ResProtocol http` |
 | 住宅出口 IP / 城市 | 从 VPS 经住宅代理探测 | `-ExpectedExitIp` / 改 config |
 | 分流目标 | Claude + OpenAI + Gemini + Google 系 | 改 `templates/Script.js` |
@@ -235,6 +236,23 @@ ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json"
 - 想回退 Clash 模式（不需要 SSH）：改 config.local.json 的 `browser.mode` 为 `clash`，重新 Render，再跑 Install-All。
 - 不需要再跑旧的 `windows\setup-ssh-tunnel.ps1`；它会用另一把密钥覆盖同一个别名。
 
+### 5.1 手机扫码交付（默认，不要额外问）
+
+`Render-All.ps1` 已经生成：
+
+- `build/client/xray-link.txt`：主节点的 `vless://` 链接
+- `build/client/xray-qr.png`：二维码
+
+把二维码（或链接）交给用户，并说清楚三件事：
+
+1. 手机装 **OneXray**（App Store，美区/非中国区 Apple ID）→ Servers → Add servers → 扫码；
+2. 导入后把路由改成 **All traffic through VPN**（默认 Smart Routing 会把大陆站点直连，等于没全量走代理）；
+3. 验证：`ipleak.net` 的 IP = `residential.expectedExitIp`，`api.ipify.org` = `vps.publicIp`。
+
+完整步骤、防封 checklist、换 UUID：发 [docs/onexray.md](docs/onexray.md) 给用户。
+
+**不要问「要不要手机二维码」**——默认就生成。二维码/链接就是凭据：私聊发，不要发群、不要放公开网盘。
+
 ---
 
 ## 6. 验收
@@ -264,6 +282,7 @@ VPS: <host> (entry 443, ssh <user>)
 Residential: <protocol>://<host>:<port>, 出口 <ip>, <city>/<country>
 Client: profile localconfig, TUN Meta, mixed 7897
 Browser: tunnel 模式, <浏览器>
+手机: 二维码 build/client/xray-qr.png（OneXray 扫码）
 Verify: X PASS / Y WARN / Z FAIL
 ~~~
 
@@ -281,3 +300,4 @@ Verify: X PASS / Y WARN / Z FAIL
 - 不要用 Edge 做严格模式。
 - 不要在验收 FAIL 时宣称完成。
 - 不要为了「保险」把默认值再问一遍 —— 默认值就是答案。
+- 不要把 `xray-qr.png` / `xray-link.txt` 发到群、公开网盘或截图里。

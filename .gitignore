@@ -1,5 +1,8 @@
 # 本地配置与构建产物：含密钥，禁止提交
 config.local.json
+xray-link.txt
+xray-qr.png
+discovery.json
 config.test.json
 *.local.json
 build/

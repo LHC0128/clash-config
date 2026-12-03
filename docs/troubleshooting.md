@@ -51,6 +51,17 @@
 | 访客 8443 不通 | ufw / guest.enabled=false | 放行 8443；重新 Render 并替换配置 |
 | 改了配置没生效 | chattr +i 只读锁 | chattr -i，替换，重启，chattr +i |
 
+## OneXray / 手机扫码
+
+| 症状 | 可能原因 | 处理 |
+|---|---|---|
+| 没生成 `xray-qr.png` | 二维码渲染失败（缺 System.Drawing / 非 Windows） | 看 Render 的 WARNING；`xray-link.txt` 仍可用，粘贴导入即可；或手动 `scripts\New-QrPng.ps1 -TextPath .\build\client\xray-link.txt -Path .\xray-qr.png` |
+| 扫码后连上但所有网页打不开 | OneXray 默认 Smart Routing 把大陆站点直连，或客户端不支持 REALITY ML-KEM | 路由改 **All traffic through VPN**；老客户端换 OneXray |
+| `ipleak.net` 不是住宅 IP | 服务端没部署新配置 / 分流未命中 | 先确认 443 已部署、节点能通；VPS 上从 1080 探测住宅出口 |
+| `api.ipify.org` 不是 VPS IP | 流量没全量进 VPN | 检查 OneXray 路由模式、节点是否选中 |
+| 检测页显示中国运营商 IPv6 | 系统级泄漏 | VPN Tunnel 里开 **Capture all traffic**、保持 **Use IPv6**；别把当前 Wi-Fi 加进「断开 VPN」列表 |
+| 换 UUID 后旧二维码还能连 | 只改了 config，没重新部署 | 重新 Render → `vps/deploy.sh`；旧 UUID 从 443 入站消失后才真正失效 |
+
 ## 浏览器
 
 | 症状 | 处理 |

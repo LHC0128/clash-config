@@ -27,6 +27,7 @@
 - TUN 期间物理网卡 DNS Shield（防 DNS 泄漏）
 - 独立 profile 的专用浏览器，强制代理、出口 IP 校验、泄漏即杀
 - 默认的 SSH 隧道模式：浏览器不经过 Clash，直接走 VPS 的 Xray socks（没有 SSH 条件可回退 Clash 模式）
+- **默认生成节点二维码**：`build/client/xray-qr.png` + `xray-link.txt`，手机 / iPad 的 OneXray 扫码即用（见 [docs/onexray.md](docs/onexray.md)）
 
 ~~~
 你的 Windows ──TUN──► 你的 VPS（Xray / VLESS+REALITY）
@@ -56,6 +57,7 @@
 | UUID / REALITY 密钥对 / shortId | 在 VPS 上用 `xray` 现场生成 |
 | SNI | `www.microsoft.com` |
 | 访客入口 8443 | 关闭 |
+| 节点二维码 | 默认生成 `build/client/xray-qr.png` + `xray-link.txt`（主节点，一个就够；OneXray 扫码用） |
 | 走住宅的流量 | Claude 系 + OpenAI + Gemini + Google 系；YouTube 例外直连 |
 | 客户端端口 | 混合 7897 / 外部控制器 9097 |
 | 节点名 / 组名 | VPS / PROXY / Claude / AI |
@@ -79,6 +81,8 @@
 # 2) 校验并生成 build/
 .\scripts\Test-Config.ps1
 .\scripts\Render-All.ps1
+
+#    这一步同时生成 build/client/xray-link.txt 和 build/client/xray-qr.png（手机扫码用）
 
 # 3) 部署 VPS（备份 → xray run -test → 替换 → 重启 → 校验 → 加只读锁）
 scp .\build\vps\config.json clash-vps:/tmp/xray-config.json
@@ -154,6 +158,22 @@ windows/install-client.ps1 会：
 
 没有 ego lite 时，到 <https://github.com/citrolabs/ego-lite> 下载 Windows 安装包；或用 Chrome。Edge 严格模式会被看门狗判死。
 
+## 手机 / iPad（OneXray，默认就做）
+
+`Render-All.ps1` 会为**主节点**生成（和 Windows 用同一个 UUID，一个二维码就够）：
+
+- `build/client/xray-link.txt`：`vless://` 链接
+- `build/client/xray-qr.png`：上面链接的二维码
+
+手机装 **OneXray**（App Store，美区/非中国区 Apple ID）→ Servers → Add servers → 扫码；
+连上后把路由改成 **All traffic through VPN**（OneXray 默认 Smart Routing 会把大陆站点直连）。
+
+- Claude 出口 = `residential.expectedExitIp`（和电脑一致）
+- 其它流量出口 = `vps.publicIp`
+- 详细步骤、验证、防封、换 UUID：[docs/onexray.md](docs/onexray.md)
+
+> 二维码就是节点凭据：不要发群、不要放公开图床。想给手机单独一个可吊销的 UUID，见文档第 11 节。
+
 ## 断线保护（fail-closed）
 
 | 层 | 保护对象 | 断线时 |
@@ -192,9 +212,11 @@ windows/install-client.ps1 会：
 | scripts\Install-All.ps1 | 客户端 + 浏览器 + 验收 |
 | vps\bootstrap.sh | VPS 上生成 UUID/REALITY 参数、测住宅出口（只读） |
 | vps\deploy.sh | 备份 → 测试 → 替换 → 重启 → 校验 → 上锁 |
+| scripts\New-QrPng.ps1 | 离线二维码生成（无第三方依赖；给节点链接出 PNG） |
 | windows\ | Clash Verge 客户端安装、浏览器安装、SSH 隧道、验收 |
 | templates\ | profile、Script.js、Xray 配置、DNS 模板 |
 | docs\buy.md | 买 VPS / 静态住宅 IP（含邀请码）与要记录的字段 |
+| docs\onexray.md | 手机 / iPad + OneXray 扫码教程、路由/验证/防封/吊销 |
 | docs\vps.md | 服务端部署步骤 |
 | docs\protection.md | 断线保护原理、验证、边界 |
 | docs\runtime-verification.md | 运行时配置核对标准（参考配置一/二 + 6 项验收） |
@@ -205,6 +227,7 @@ windows/install-client.ps1 会：
 
 - **config.local.json 等于密码**：不要提交、不要发群、不要贴日志；本项目已把它加入 .gitignore。
 - 不要提交 build/、任何 .zip、真实 IP/住宅账密/UUID/二维码。
+- `xray-qr.png` / `xray-link.txt` 就是节点钥匙：扫码 = 拿到 UUID，别发群、别放公开图床。
 - 新电脑单独生成 SSH 密钥，不要复制旧私钥；旧设备退役后从 VPS 的 authorized_keys 删除公钥。
 - 住宅代理只用于合规用途；遵守服务商条款。
 
