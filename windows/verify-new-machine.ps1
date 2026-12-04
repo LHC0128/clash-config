@@ -27,6 +27,11 @@ $script:Pass = 0
 $script:Warn = 0
 $script:Fail = 0
 
+# 路由模式：full = 服务器端全量住宅（普通流量也应从住宅 IP 出去）；split = 可选分流（普通流量走 VPS IP）
+$routingMode = 'full'
+$ExpectOtherIp = ''
+$OtherLabel = 'VPS'
+
 if ($ConfigPath) {
     if (-not (Test-Path -LiteralPath $ConfigPath)) { throw ('配置不存在：' + $ConfigPath) }
     $cfg = Get-Content -LiteralPath $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -34,6 +39,12 @@ if ($ConfigPath) {
     $ExpectVpsIp = [string]$cfg.vps.publicIp
     $ProxyUrl = 'http://127.0.0.1:' + [string]$cfg.client.mixedPort
     $ClashApiPort = [int]$cfg.client.controllerPort
+    if ($cfg.PSObject.Properties['routing'] -and $cfg.routing -and $cfg.routing.mode) {
+        $routingMode = ([string]$cfg.routing.mode).Trim().ToLowerInvariant()
+    }
+    if ($routingMode -notin @('full', 'split')) { $routingMode = 'full' }
+    if ($routingMode -eq 'full') { $ExpectOtherIp = $ExpectClaudeIp; $OtherLabel = '住宅' }
+    else { $ExpectOtherIp = $ExpectVpsIp; $OtherLabel = 'VPS' }
 }
 
 function Add-Result([string]$Status, [string]$Item, [string]$Detail) {
@@ -73,6 +84,7 @@ function Get-Ip([string]$Text) {
 $script:Curl = Join-Path $env:SystemRoot 'System32\curl.exe'
 Write-Host ''
 Write-Host '=== 新电脑验收 ===' -ForegroundColor Cyan
+Write-Host ('路由模式：' + $(if ($routingMode -eq 'full') { 'full（服务器端全量住宅：Claude 与普通流量都应从住宅 IP 出去）' } else { 'split（可选分流：Claude → 住宅，普通流量 → VPS）' }))
 
 if (-not (Test-Path -LiteralPath $script:Curl)) {
     Add-Result 'FAIL' 'curl.exe' '找不到，无法做出口检查（Windows 10 1803+ 应自带）'
@@ -116,12 +128,20 @@ else { Add-Result 'FAIL' 'Claude 出口' ('实测 ' + $(if ($claudeIp) { $claude
 
 $other = Invoke-Curl 'https://api.ipify.org' -Proxy $ProxyUrl
 $otherIp = $other.Text.Trim()
-if (-not $ExpectVpsIp) { Add-Result 'WARN' '普通流量出口' ($otherIp + '（未配置期望值）') }
-elseif ($otherIp -eq $ExpectVpsIp) { Add-Result 'PASS' '普通流量出口' ($otherIp + '（VPS）') }
-elseif ($otherIp -match '^\d{1,3}(\.\d{1,3}){3}$') { Add-Result 'WARN' '普通流量出口' ('实测 ' + $otherIp + '，期望 ' + $ExpectVpsIp) }
-else { Add-Result 'FAIL' '普通流量出口' ('探测失败：' + $other.Text) }
+if (-not $ExpectOtherIp) { Add-Result 'WARN' ('普通流量出口（' + $OtherLabel + '）') ($otherIp + '（未配置期望值）') }
+elseif ($otherIp -eq $ExpectOtherIp) { Add-Result 'PASS' ('普通流量出口（' + $OtherLabel + '）') ($otherIp + '（' + $OtherLabel + '）') }
+elseif ($otherIp -match '^\d{1,3}(\.\d{1,3}){3}$') { Add-Result 'WARN' ('普通流量出口（' + $OtherLabel + '）') ('实测 ' + $otherIp + '，期望 ' + $ExpectOtherIp) }
+else { Add-Result 'FAIL' ('普通流量出口（' + $OtherLabel + '）') ('探测失败：' + $other.Text) }
 
-if ($claudeIp -and $directIp -and $claudeIp -ne $directIp) { Add-Result 'PASS' '出口分流' 'Claude 出口 != 其它出口（住宅 vs VPS）' }
+if ($routingMode -eq 'full') {
+    # 全量住宅：Claude 与普通流量必须是同一个出口（住宅 IP），而且不能是 VPS 机房 IP
+    if ($claudeIp -and $otherIp -and $claudeIp -eq $otherIp) {
+        if ($ExpectVpsIp -and $claudeIp -eq $ExpectVpsIp) { Add-Result 'FAIL' '全量住宅出口' ('出口是 VPS IP ' + $claudeIp + '：服务端没有走住宅') }
+        else { Add-Result 'PASS' '全量住宅出口' ('Claude 与普通流量同为 ' + $claudeIp + '（住宅）') }
+    }
+    elseif ($claudeIp -and $otherIp) { Add-Result 'FAIL' '全量住宅出口' ('出口不一致：Claude ' + $claudeIp + ' / 普通 ' + $otherIp + '（全量模式应该都是住宅）') }
+}
+elseif ($claudeIp -and $directIp -and $claudeIp -ne $directIp) { Add-Result 'PASS' '出口分流' 'Claude 出口 != 其它出口（住宅 vs VPS）' }
 elseif ($claudeIp -and $directIp) { Add-Result 'FAIL' '出口分流' '两者相同：Claude 没有走住宅' }
 
 # 3) DNS / 计划任务

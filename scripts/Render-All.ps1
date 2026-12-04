@@ -8,6 +8,9 @@
   默认还会生成 Hysteria2（QUIC/UDP）入口：build/vps/sing-box.json + build/vps/sing-box-hy2.service
   （服务端 sing-box 旁路），以及 build/client/hy2-link.txt + hy2-qr.png（UDP 443/8443 两个客户端入口；hy2.enabled=false 可关）。
   客户端 profile 里会多一个 ENTRY 选择组（VPS / VPS-HY2 / VPS-HY2-8443），Claude/AI/PROXY 都跟随它。
+  路由模式由 config.local.json 的 routing.mode 决定（默认 full）：
+    full  = 服务器端全量住宅：服务端所有出站都转给 residential，客户端只直连本机/局域网，出口 IP 恒为住宅 IP；
+    split = 可选分流：只有 Claude / OpenAI / Gemini / Google 系走住宅，YouTube 与其余由 VPS 直出，客户端国内站点直连。
   生成后由 Install-All.ps1 安装客户端，或按 docs/vps.md 部署服务端。
 .EXAMPLE
   .\scripts\Render-All.ps1
@@ -76,6 +79,21 @@ if ($cfg.client.profileUid -notmatch '^[A-Za-z0-9_-]+$') { throw 'client.profile
 
 $protocol = [string]$cfg.residential.protocol
 if ($protocol -notin @('socks5', 'http')) { throw 'residential.protocol 只支持 socks5 或 http。' }
+
+# ---- 路由模式：full（默认，服务器端全量住宅）/ split（可选分流） ---------------
+$routingMode = 'full'
+if ($cfg.PSObject.Properties['routing'] -and $cfg.routing -and $cfg.routing.mode) {
+    $routingMode = ([string]$cfg.routing.mode).Trim().ToLowerInvariant()
+}
+if ($routingMode -notin @('full', 'split')) {
+    throw ('routing.mode 只支持 full（服务器端全量住宅）或 split（可选分流），当前是：' + $routingMode)
+}
+$isFullRouting = ($routingMode -eq 'full')
+# 服务端兜底出站：full = residential（全量住宅）；split = direct（其余流量由 VPS 直出）
+$defaultOutbound = if ($isFullRouting) { 'residential' } else { 'direct' }
+# YouTube 例外：split 下直出以省住宅流量；full 下也走住宅（全量就是全量）
+$youtubeOutbound = if ($isFullRouting) { 'residential' } else { 'direct' }
+$routingLabel = if ($isFullRouting) { 'full（服务器端全量住宅：所有出站 → 住宅 IP）' } else { 'split（可选分流：Claude/AI/Google → 住宅，其余 VPS 直出）' }
 if ($cfg.vps.guest -and $cfg.vps.guest.enabled) {
     Req $cfg.vps.guest.port 'vps.guest.port'
     Req $cfg.vps.guest.uuid 'vps.guest.uuid'
@@ -190,6 +208,7 @@ $mihomoMap = @{
     'ENTRY_GROUP'     = $entryGroup
     'ENTRY_MEMBERS'   = $entryMembers
     'HY2_PROXY_BLOCK' = $hy2ProxyBlock
+    'ROUTING_MODE'    = $routingMode
 }
 $mihomo = Render (Join-Path $Templates 'mihomo.yaml.tpl') $mihomoMap
 Write-Text (Join-Path $profilesOut ($uid + '.yaml')) $mihomo
@@ -198,8 +217,10 @@ $script = Render (Join-Path $Templates 'Script.js') @{
     'NODE_NAME'     = $node
     'CLAUDE_GROUP'  = [string]$cfg.client.claudeGroup
     'AI_GROUP'      = [string]$cfg.client.aiGroup
+    'PROXY_GROUP'   = [string]$cfg.client.proxyGroup
     'ENTRY_GROUP'   = $entryGroup
     'ENTRY_MEMBERS' = $entryMembers
+    'ROUTING_MODE'  = $routingMode
 }
 $script = $script.Replace('MATCH,PROXY', ('MATCH,' + [string]$cfg.client.proxyGroup))
 Write-Text (Join-Path $profilesOut 'Script.js') $script
@@ -263,6 +284,9 @@ $vpsMap = @{
     'RES_PORT'           = [string]$cfg.residential.port
     'RES_USER'           = [string]$cfg.residential.username
     'RES_PASS'           = [string]$cfg.residential.password
+    'ROUTING_MODE'       = $routingMode
+    'DEFAULT_OUTBOUND'   = $defaultOutbound
+    'YT_OUTBOUND'        = $youtubeOutbound
 }
 $vpsText = Render (Join-Path $Templates 'xray.config.json.tpl') $vpsMap
 try { $vps = $vpsText | ConvertFrom-Json }
@@ -369,6 +393,7 @@ $summary = @(
     ('VPS            : ' + $cfg.vps.host + ':' + $cfg.vps.port + '  SNI=' + $cfg.vps.sni),
     ('SSH            : ' + $cfg.vps.sshUser + '@' + $cfg.vps.host + ':' + $cfg.vps.sshPort + '  alias=' + $cfg.vps.sshAlias),
     ('Residential    : ' + $cfg.residential.protocol + '://' + $cfg.residential.host + ':' + $cfg.residential.port + '  expected=' + $cfg.residential.expectedExitIp),
+    ('Routing        : ' + $routingLabel + '  服务端兜底出站=' + $defaultOutbound + '  YouTube=' + $youtubeOutbound),
     ('Node / groups  : ' + $node + ' / ' + $cfg.client.proxyGroup + ', ' + $entryGroup + ', ' + $cfg.client.claudeGroup + ', ' + $cfg.client.aiGroup),
     ('Browser        : mode=' + $mode + ' preferred=' + $cfg.browser.preferred + ' proxy=' + $proxyUrl),
     ('iPad / OneXray  : ' + $ipadSummary),
@@ -390,4 +415,5 @@ if ($hy2Enabled) {
     Log ('sing-box 配置：' + $singBoxPath + '（另附 sing-box-hy2.service）')
 }
 Log ('已生成：' + (Join-Path $vpsOut 'config.json'))
+Log ('路由模式：' + $routingLabel + '（改 config.local.json 的 routing.mode 后要重新 Render，服务端与客户端一起换）')
 Log '下一步：按 docs/vps.md 部署服务端（Xray + sing-box/HY2），然后运行 scripts/Install-All.ps1（管理员）。'

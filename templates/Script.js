@@ -3,11 +3,17 @@
 //
 // 放在「全局扩展脚本」里：订阅更新/切换 profile 都不会覆盖，且对所有 profile 生效。
 //
+// 路由模式（config.local.json 的 routing.mode，由 Render-All.ps1 注入；默认 full）：
+//   full  = 服务器端全量住宅：客户端只把本机/局域网/保留地址直连，其余全部交给 VPS；
+//           服务端再把所有出站转给住宅代理 —— 出口 IP 恒为静态住宅 IP。
+//   split = 可选分流：Claude 系 → Claude 组（住宅），OpenAI/Gemini/Google 系 → AI 组（住宅），
+//           国内站点直连，YouTube 与其余流量由 VPS 直出。
+//
 // 职责（按用户要求）：
 //   1) 入口组 {{ENTRY_GROUP}}：手动在 TCP(VLESS) / UDP(Hysteria2) 之间切换；成员全是服务器节点、无 DIRECT
-//   2) 策略组 Claude / AI：只引用 {{ENTRY_GROUP}}（无 DIRECT、无自动测速/故障转移）
-//   3) Claude 域名分流 → 策略组 Claude；其余走原 MATCH,PROXY（已选中 {{ENTRY_GROUP}}）
-//   4) DNS：fake-ip 由客户端接管；走代理的域名用 DoH 经 Claude 组发出；
+//   2) 策略组 Claude / AI：只引用 {{ENTRY_GROUP}}（无 DIRECT、无自动测速/故障转移）；full 模式下不参与选路
+//   3) 规则：full → 只有本机/局域网直连，其余 MATCH,PROXY；split → Claude 域名分流 + 国内直连
+//   4) DNS：fake-ip 由客户端接管；走代理的域名用 DoH 经代理组发出（split=Claude 组，full=PROXY 组）；
 //      直连流量用国内 DoH（direct-nameserver）；局域网名交给系统 DNS
 //   5) sniffer：嗅探 TLS/HTTP/QUIC 并用真实域名覆盖目标，交给服务端解析
 //   6) 关闭客户端内核 IPv6（dns.ipv6 另设 false，只影响是否返回 AAAA）
@@ -21,8 +27,13 @@ function main(config, profileName) {
   // #8（可选，默认关）：把 Claude 块里 3 条 DOMAIN-KEYWORD 收紧成精确 DOMAIN-SUFFIX。
   // false = 与参考配置逐条一致（当前）；true = 少误伤，但规则不再逐字等于参考。
   var TIGHTEN_MONITOR_KEYWORDS = false;
+  // 路由模式：full = 服务器端全量住宅（默认）；split = 可选分流。由 Render-All.ps1 按 routing.mode 注入。
+  var ROUTING_MODE = "{{ROUTING_MODE}}";
   var CLAUDE_GROUP = "{{CLAUDE_GROUP}}";
   var AI_GROUP = "{{AI_GROUP}}";
+  var PROXY_GROUP = "{{PROXY_GROUP}}";
+  // DNS 走哪一组解析：split 用 Claude 组，full 用 PROXY 组（两条路的出口都是住宅 IP）
+  var DNS_GROUP = (ROUTING_MODE === "split") ? CLAUDE_GROUP : PROXY_GROUP;
   var NODE = "{{NODE_NAME}}";
   var ENTRY_GROUP = "{{ENTRY_GROUP}}";
   var ENTRY_MEMBERS = [{{ENTRY_MEMBERS}}];
@@ -57,7 +68,26 @@ function main(config, profileName) {
   config["proxy-groups"] = kept;
 
   // ---------------------------------------------------------------- 2) 规则置顶
-  var prepend = [
+  // 两套规则按 routing.mode 二选一，末尾都接 profile 里的 MATCH,<PROXY>（见下面的 matches 处理）。
+  //   FULL_RULES  = 全量：只留「必须直连」的本机/局域网/保留地址，其余全部进 VPS → 住宅
+  //   SPLIT_RULES = 分流：Claude / AI / 国内直连 三块规则，其余进 VPS（服务端按域名决定住宅还是直出）
+  var FULL_RULES = [
+    // Anthropic 的 IPv6 段直接拒绝，让 Claude 改走 IPv4（服务端也会拒绝这一段，这里省一次往返）
+    "IP-CIDR6,2607:6bc0::/32,REJECT,no-resolve",
+    // 本机 / 局域网 / 保留地址：直连且不触发本地解析（住宅代理也到不了这些地址）
+    "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
+    "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
+    "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
+    "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
+    "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve",   // CGNAT / Tailscale
+    "IP-CIDR6,fe80::/10,DIRECT,no-resolve",
+    // Tailscale 进程直连（本机未安装时无副作用）
+    "PROCESS-NAME,tailscaled.exe,DIRECT",
+    "PROCESS-NAME,tailscale.exe,DIRECT",
+    "GEOSITE,private,DIRECT"
+  ];
+
+  var SPLIT_RULES = [
     // ================================================================
     // 0) 用户指定的 Claude 规则块：放在所有规则最前面，顺序保持不变
     // ================================================================
@@ -181,6 +211,9 @@ function main(config, profileName) {
     "GEOIP,CN,DIRECT"
   ];
 
+  // routing.mode = full（默认，服务器端全量住宅）→ FULL_RULES；split（可选分流）→ SPLIT_RULES
+  var prepend = (ROUTING_MODE === "split") ? SPLIT_RULES : FULL_RULES;
+
   if (TIGHTEN_MONITOR_KEYWORDS) {
     var kwFrom = [
       "DOMAIN-KEYWORD,datadog," + CLAUDE_GROUP,
@@ -230,10 +263,10 @@ function main(config, profileName) {
     "default-nameserver": ["223.5.5.5", "119.29.29.29"],
     // 节点地址是域名时才需要（当前 {{NODE_NAME}} 是 IP，保留兜底）
     "proxy-server-nameserver": ["https://223.5.5.5/dns-query"],
-    // 默认（走代理的域名）：经策略组 Claude 解析
+    // 默认（走代理的域名）：经代理侧解析；split 走 Claude 组、full 走 PROXY 组，出口都是住宅 IP
     nameserver: [
-      "https://1.1.1.1/dns-query#" + CLAUDE_GROUP,
-      "https://8.8.8.8/dns-query#" + CLAUDE_GROUP
+      "https://1.1.1.1/dns-query#" + DNS_GROUP,
+      "https://8.8.8.8/dns-query#" + DNS_GROUP
     ],
     // 按规则判定直连的连接：国内 DoH
     "direct-nameserver": [

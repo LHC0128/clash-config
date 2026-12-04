@@ -2,7 +2,8 @@
 
 > 本项目**默认就生成**一个独立的 iPad 接入包：
 > 443 入站里加一个 `email: ipad` 的独立 UUID，并生成 `build/client/ipad-link.txt` + `build/client/ipad-qr.png`。
-> 在 iPad / iPhone 上装 **OneXray** 扫码导入即可；所有流量走你的 VPS，Claude 流量在服务端被分流到静态住宅 IP。
+> 在 iPad / iPhone 上装 **OneXray** 扫码导入即可；所有流量走你的 VPS。默认 `routing.mode=full`：服务端把**所有**出站
+> 都转给静态住宅 IP（住宅不可达就失败）；只有改成 `split` 才只让 Claude/AI/Google 走住宅、其余由 VPS 直出。
 >
 > 独立 UUID 的好处：手机丢了 / 不想给了，把 `ipad.enabled` 改成 `false`（或换 `ipad.uuid`）重新 Render + 部署，
 > 只吊销手机，电脑不受影响。
@@ -16,13 +17,16 @@ iPad / iPhone（OneXray，全量 VPN）
    │  VLESS + REALITY / TCP 443（独立 UUID，email=ipad）
    ▼
 VPS（Xray）
-   ├─ Claude / OpenAI / Gemini / Google 系 ──► 静态住宅 IP（fail-closed）
-   ├─ YouTube / googlevideo ────────────────► VPS 直出
-   └─ 其余 ─────────────────────────────────► VPS 直出
+   ├─ full（默认，服务器端全量住宅）
+   │    全部出站 ───────────────────────────► 静态住宅 IP（fail-closed）
+   └─ split（可选分流）
+        Claude / OpenAI / Gemini / Google 系 ──► 静态住宅 IP（fail-closed）
+        YouTube / googlevideo ────────────────► VPS 直出
+        其余 ─────────────────────────────────► VPS 直出
 ```
 
-手机和电脑走**同一个 443 入口、同一套服务端分流**，所以 Claude 的出口 IP 跟电脑一致
-（= `residential.expectedExitIp`），其它网站看到的是 VPS 的 IP（= `vps.publicIp`）。
+手机和电脑走**同一个 443 入口、同一套服务端路由**，所以 Claude 的出口 IP 跟电脑一致
+（= `residential.expectedExitIp`）；其它网站看到的是住宅 IP（`full`，默认）或 VPS IP（`split`，= `vps.publicIp`）。
 
 443 入站的 clients：
 
@@ -94,12 +98,12 @@ OneXray 默认的 **Smart Routing** 会把中国大陆站点**直连**（Direct 
 | # | 在手机的 Safari 打开 | 期望 |
 |---|---|---|
 | 1 | <https://ipleak.net/> | IP = `residential.expectedExitIp`（住宅），DNS 为美国解析器 |
-| 2 | <https://api.ipify.org> | IP = `vps.publicIp`（VPS 直出）——说明「全量经服务器」生效 |
+| 2 | <https://api.ipify.org> | `full`（默认）应为**住宅 IP**（和上面一致）；只有 `split` 才是 `vps.publicIp`（VPS 直出） |
 | 3 | <https://ipv6.icanhazip.com> | 打不开 / 无结果；**显示中国运营商 IPv6 就是泄漏**，回第 6 节检查 Capture all traffic / Use IPv6 |
 | 4 | 和电脑对比 | 电脑上专用浏览器预检/验收入口是同一个住宅 IP，两边一致 |
 | 5 | 打开 Claude App / claude.ai | 正常登录使用；之后长期保持这个账号只在同一个住宅 IP 上出现 |
 
-第 1 项能显示住宅 IP，说明服务端分流和住宅链路都正常；Claude 域名走的是同一批规则。
+第 1 项能显示住宅 IP，说明服务端路由和住宅链路都正常；`full` 模式下第 2 项也应是同一个住宅 IP（全量住宅）。
 
 ## 9. 防封 checklist（比配置更重要）
 
@@ -116,7 +120,7 @@ OneXray 默认的 **Smart Routing** 会把中国大陆站点**直连**（Direct 
 | 层 | 现状 | 说明 |
 |---|---|---|
 | 客户端路由 | 全量 | All via VPN 没有 DIRECT 规则；节点失败 = 连接失败，不回落直连 |
-| 服务端 | fail-closed | UDP 全拦；住宅不可达时 Claude 直接失败；Claude IPv6 段 REJECT；私网/BT 拦截 |
+| 服务端 | fail-closed | UDP 全拦；full（默认）下住宅不可达时**所有**流量直接失败，split 下是 Claude 失败、其余走 VPS 直出；Claude IPv6 段 REJECT；私网/BT 拦截 |
 | iOS 系统 | 有边界 | VPN 断开时系统会恢复直连；按需连接不是监管设备的 Always-On VPN |
 
 想更硬：给手机分配固定 MAC/IP，家用路由器只允许它访问 `VPS_IP:443` 和 DNS，其余 DROP。

@@ -45,6 +45,10 @@
     "city": "Los Angeles",
     "udp": false
   },
+  "routing": {
+    "_说明": "路由模式，同时决定【服务端 Xray 出站】和【客户端 Script.js 规则】，改完必须重跑 Render-All.ps1 并同时更新 VPS 与客户端。full（默认）= 服务器端全量住宅：客户端所有流量交给 VPS，VPS 的所有出站（TCP）都转给 residential，出口 IP 恒为静态住宅 IP；split = 可选分流：只有 Claude / OpenAI / Gemini / Google 系走住宅，YouTube 与其余流量由 VPS 直出，客户端国内站点直连。",
+    "mode": "full"
+  },
   "client": {
     "mixedPort": 7897,
     "controllerPort": 9097,

@@ -191,7 +191,7 @@
           "domain:yt3.ggpht.com",
           "domain:ggpht.com"
         ],
-        "outboundTag": "direct"
+        "outboundTag": "{{YT_OUTBOUND}}"
       },
       {
         "type": "field",
@@ -243,8 +243,14 @@
           "160.79.104.0/21"
         ],
         "outboundTag": "residential"
+      },
+      {
+        "type": "field",
+        "network": "tcp,udp",
+        "outboundTag": "{{DEFAULT_OUTBOUND}}"
       }
     ]
   },
+  "__ROUTING_NOTICE__": "routing.mode={{ROUTING_MODE}} 由 scripts/Render-All.ps1 按 config.local.json 的 routing.mode 生成：full = 服务器端全量住宅（除 blocked / 访客入口外，所有出站都走 residential）；split = 可选分流（只有 Claude/AI/Google 走 residential，YouTube 与其余走 direct，由 VPS 直出）。最后一条 network=tcp,udp 规则是显式兜底，改模式请改 config.local.json 后重新 Render，不要手改本文件。",
   "__SECURITY_NOTICE__": "DO NOT MODIFY: Claude-domain traffic MUST exit via the 'residential' outbound; if it is unreachable the request must FAIL. Never add balancers/fallbackTag or any rule that makes these domains fall through to 'direct' (VPS IP). See /usr/local/etc/xray/README-DO-NOT-EDIT.md"
 }

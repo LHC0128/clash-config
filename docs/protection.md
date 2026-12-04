@@ -45,9 +45,12 @@ powershell -ExecutionPolicy Bypass -File .\windows\scripts\claude-killswitch.ps1
 ## 2. TUN 与客户端规则
 
 - Verge 打开 TUN，所有程序默认进 TUN；
-- Script.js 把 Claude 域名、Anthropic IP 段、Claude 进程固定到 Claude 组；
-- Claude 组只有 VPS 节点，没有 DIRECT、没有其它国家节点；
-- VPS 端再把 Claude 域名转到住宅；住宅不可用时**直接失败**，不回落 VPS/本地；
+- 路由模式由 `config.local.json` 的 `routing.mode` 决定（默认 `full`）：
+  - **full（服务器端全量住宅，默认）**：Script.js 只让本机/局域网/保留地址直连，其余全部进 VPS；
+    VPS 端把所有出站转到住宅；住宅不可用时**直接失败**，不回落 VPS 直出。
+  - **split（可选分流）**：Claude 域名 / Anthropic IP 段 / Claude 进程固定到 Claude 组；
+    VPS 端只把 Claude/AI 域名转到住宅，YouTube 与其余走 VPS 直出。
+- 两种模式下 Claude 组都只有 VPS 节点，没有 DIRECT、没有其它国家节点，也不会回落直连；
 - DNS 使用 fake-ip，目标域名由代理解析，减少本地 DNS 查询。
 
 边界：
@@ -112,7 +115,7 @@ Get-DnsClientServerAddress -AddressFamily IPv4 |
 |---|---|---|---|
 | Verge 退出 / TUN 消失 | 防火墙阻断，断网 | 回物理网卡直连 | 代理端口消失，预检/看门狗判死 |
 | VPS 443 不通 | 断网（fail-closed） | 断网 | 代理不可用，判死 |
-| 住宅代理挂了 | Claude 断网 | 走 VPS 直出 | 出口 IP 不符，判死 |
+| 住宅代理挂了 | Claude 断网 | full：全部断网（fail-closed）；split：走 VPS 直出 | 出口 IP 不符，判死 |
 | SSH 隧道断 | 不受影响（走 Clash） | 不受影响 | 隧道模式：先断隧道再杀浏览器 |
 | 物理网卡 DNS 泄漏 | DNS Shield 指向 TUN | 同左 | 浏览器本身不本机解析 |
 
@@ -141,4 +144,4 @@ Get-DnsClientServerAddress -AddressFamily IPv4 |
 - kill-switch Verify = OK 或 SKIP（没装 Claude）；
 - DNS Shield 物理网卡 DNS = 198.18.0.2；
 - 专用浏览器 -CheckOnly = CHECK_OK；
-- Claude 出口 = 住宅 IP，普通出口 = VPS IP。
+- Claude 出口 = 住宅 IP；普通出口 = 住宅 IP（`routing.mode=full`，默认）或 VPS IP（`routing.mode=split`）。

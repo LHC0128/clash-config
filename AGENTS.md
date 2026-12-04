@@ -1,7 +1,7 @@
 # AGENTS.md — 给安装 agent 的作业单
 
 > 你的任务：在这台 Windows 上，根据用户**自己的** VPS 和**静态住宅 IP**，生成并安装一套
-> Clash + Claude 分流 + 断线保护 + 专用浏览器。
+> Clash + 服务器端全量住宅 IP（可选分流）+ 断线保护 + 专用浏览器。
 >
 > **绝对不要复用示例值。** 203.0.113.x、198.51.100.x、00000000-... 都是文档占位符。
 >
@@ -54,7 +54,7 @@
 
 默认会这么做，不同意再改（不用逐项确认）：
 443 入口、官方脚本装 Xray、随机 UUID/REALITY、SNI www.microsoft.com、访客入口关闭、
-Claude/ChatGPT/Gemini/Google 走住宅、浏览器 SSH 隧道模式（Add-SshKey 已配好别名）、时区跟住宅 IP 城市走。
+服务器端全量住宅（所有流量出口都是住宅 IP）、浏览器 SSH 隧道模式（Add-SshKey 已配好别名）、时区跟住宅 IP 城市走。
 
 另外需要在你 VPS 上替换一次 xray 配置并重启 xray 服务（不动 SSH、防火墙和其它服务），可以吗？
 ~~~
@@ -73,7 +73,7 @@ Claude/ChatGPT/Gemini/Google 走住宅、浏览器 SSH 隧道模式（Add-SshKey
 | Hysteria2（QUIC/UDP） | 默认开：UDP 443（备 8443），随机密码，Let's Encrypt 证书（`<VPS_IP>.sslip.io` 自动推导）；生成 `sing-box.json` + `hy2-link.txt` + `hy2-qr.png` | `-NoHy2` |
 | 住宅协议 | socks5 | `-ResProtocol http` |
 | 住宅出口 IP / 城市 | 从 VPS 经住宅代理探测 | `-ExpectedExitIp` / 改 config |
-| 分流目标 | Claude + OpenAI + Gemini + Google 系 | 改 `templates/Script.js` |
+| 路由模式 | `full`：服务器端全量住宅（所有出站 → 住宅 IP） | `routing.mode=split` 回到分流 |
 | 浏览器 | SSH 隧道模式；自动选 ego lite → Chrome；默认打开 claude403 检测页 | 改 config 的 `browser.mode`（clash 回退）/`browser.targetUrl` |
 | 时区 / 语言 | 跟住宅 IP 城市走 | 改 config 的 `browser.timezone/locale` |
 | Clash 端口 / 节点名 / 组名 / profile | 7897 / 9097 / VPS / ENTRY,PROXY,Claude,AI / localconfig | 改 config |
@@ -248,7 +248,8 @@ ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json"
 
 1. 手机 / iPad 装 **OneXray**（App Store，美区/非中国区 Apple ID）→ Servers → Add servers → 扫码；
 2. 导入后把路由改成 **All traffic through VPN**（默认 Smart Routing 会把大陆站点直连，等于没全量走代理）；
-3. 验证：`ipleak.net` 的 IP = `residential.expectedExitIp`，`api.ipify.org` = `vps.publicIp`。
+3. 验证：`ipleak.net` 的 IP = `residential.expectedExitIp`；`api.ipify.org` 在 `full`（默认）下也应是同一个住宅 IP，
+   `split` 下才是 `vps.publicIp`。
 
 完整步骤、防封 checklist、吊销：发 [docs/onexray.md](docs/onexray.md) 给用户。
 
@@ -278,7 +279,7 @@ ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json"
 必须看到：
 
 - Claude 出口 = `residential.expectedExitIp`
-- 普通流量出口 = `vps.publicIp`
+- 普通流量出口 = 住宅 IP（`full`，默认）／`vps.publicIp`（`split`）
 - TUN Meta Up；7897 / 9097 可连
 - DNS Shield 生效；两个计划任务 Ready
 - 专用浏览器（如果装了）预检 CHECK_OK
@@ -294,6 +295,7 @@ ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json"
 ~~~text
 VPS: <host> (entry 443, ssh <user>)
 Residential: <protocol>://<host>:<port>, 出口 <ip>, <city>/<country>
+Routing: full（服务器端全量住宅）/ split（可选分流）
 Client: profile localconfig, TUN Meta, mixed 7897
 Browser: tunnel 模式, <浏览器>
 手机: 独立 UUID，二维码 build/client/ipad-qr.png（OneXray 扫码）

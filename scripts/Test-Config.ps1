@@ -82,6 +82,13 @@ if ($cfg.vps.host -and -not (IsIp $cfg.vps.host) -and $cfg.vps.host -notmatch '^
 if ($cfg.residential.host -and -not (IsIp $cfg.residential.host) -and $cfg.residential.host -notmatch '^[A-Za-z0-9.-]+$') { Err 'residential.host 既不是 IP 也不是合法域名' }
 if ($cfg.residential.expectedExitIp -and -not (IsIp $cfg.residential.expectedExitIp)) { Err 'residential.expectedExitIp 不是合法 IP' }
 if ($cfg.residential.protocol -and $cfg.residential.protocol -notin @('socks5', 'http')) { Err 'residential.protocol 只支持 socks5 或 http' }
+
+# 路由模式：full（默认，服务器端全量住宅）/ split（可选分流）
+$routingMode = 'full'
+if ($cfg.PSObject.Properties['routing'] -and $cfg.routing -and $cfg.routing.mode) {
+    $routingMode = ([string]$cfg.routing.mode).Trim().ToLowerInvariant()
+}
+if ($routingMode -notin @('full', 'split')) { Err ('routing.mode 只支持 full（服务器端全量住宅）或 split（可选分流），当前：' + $routingMode) }
 if ($cfg.client.profileUid -and $cfg.client.profileUid -notmatch '^[A-Za-z0-9_-]+$') { Err 'client.profileUid 只能包含字母、数字、下划线、短横线' }
 
 if ($cfg.vps.host -eq '203.0.113.10') { Err 'vps.host 还是文档示例 203.0.113.10' }
@@ -96,6 +103,10 @@ Write-Host ('VPS        : ' + $cfg.vps.host + ':' + $cfg.vps.port + '  SSH ' + $
 Write-Host ('Reality    : SNI=' + $cfg.vps.sni + '  shortId=' + $cfg.vps.realityShortId)
 Write-Host ('Residential: ' + $cfg.residential.protocol + '://' + $cfg.residential.host + ':' + $cfg.residential.port + '  expected=' + $cfg.residential.expectedExitIp + '  ' + $cfg.residential.city + '/' + $cfg.residential.country)
 Write-Host ('Client     : ' + $cfg.client.nodeName + '  mixed=' + $cfg.client.mixedPort + '  controller=' + $cfg.client.controllerPort)
+$routingLabel = if ($routingMode -eq 'full') { 'full（服务器端全量住宅：所有出站 → 住宅 IP）' }
+    elseif ($routingMode -eq 'split') { 'split（可选分流：Claude/AI/Google → 住宅，其余 VPS 直出）' }
+    else { '非法值：' + $routingMode + '（只支持 full / split）' }
+Write-Host ('Routing    : ' + $routingLabel)
 Write-Host ('Browser    : ' + $cfg.browser.mode + '  ' + $cfg.browser.preferred)
 if ($ipadOn) { Write-Host ('iPad       : 开（独立 UUID；Render 后生成 ipad-link.txt + ipad-qr.png）') }
 else { Write-Host 'iPad       : 关' }

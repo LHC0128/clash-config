@@ -1,7 +1,8 @@
 # 部署 VPS（Xray / VLESS+REALITY）
 
 > 目标：让 VPS 监听 443（VLESS+REALITY）和 127.0.0.1:1080（socks 供 SSH 隧道/本机测试），
-> 并把 Claude/AI 域名转发到你的住宅代理，其余直出。
+> 并把出站转发到你的住宅代理：默认 `routing.mode=full` 是**全量**（所有出站都走住宅），
+> `split` 才是只把 Claude/AI 域名转到住宅、其余直出。
 > 所有命令里的 HOST 都换成你的 VPS；不要把真实 IP 提交回仓库。
 
 ## 最快路径（脚本版，推荐）
@@ -171,7 +172,7 @@ curl -sS --socks5-hostname 127.0.0.1:1080 https://claude.ai/cdn-cgi/trace
 - 住宅账密/白名单不对；
 - 住宅 host/port 不对；
 - VPS 的 IP 没加进住宅白名单；
-- Xray 路由没命中 Claude 域名（看 journalctl -u xray -n 100）。
+- Xray 路由没命中 Claude 域名（split 模式；看 journalctl -u xray -n 100）。
 
 再验证非 Claude：
 
@@ -179,7 +180,8 @@ curl -sS --socks5-hostname 127.0.0.1:1080 https://claude.ai/cdn-cgi/trace
 curl -sS --socks5-hostname 127.0.0.1:1080 https://api.ipify.org
 ~~~
 
-应返回 VPS 的公网 IP。
+应返回**住宅出口 IP**（`routing.mode=full`，默认，全量住宅）；只有 `split` 模式才返回 VPS 的公网 IP。
+两处不一致说明部署的配置和 `build/summary.txt` 里的 Routing 行对不上，重新 Render + 部署。
 
 ## 8. 从 Windows 预验证（客户端装之前）
 
@@ -196,14 +198,14 @@ curl.exe -sS --proxy socks5h://127.0.0.1:1081 https://claude.ai/cdn-cgi/trace
 curl.exe -sS --proxy socks5h://127.0.0.1:1081 https://api.ipify.org
 ~~~
 
-第一条是住宅 IP，第二条是 VPS IP。通过后再装客户端。
+第一条是住宅 IP；第二条在 `full`（默认）下也应是同一个住宅 IP，`split` 下才是 VPS IP。通过后再装客户端。
 
 ## 9. 访客入口（可选）
 
 - config.local.json 里 vps.guest.enabled=true，填 port/uuid；
 - 重新 Render，按第 3–4 步替换配置；
 - 给朋友的链接/二维码不要提交到仓库；
-- 访客走 direct（VPS IP），不接触住宅；
+- 访客走 direct（VPS IP），不接触住宅 —— 全量模式也保持这一条例外（不给别人烧你的住宅流量）；
 - 不想给访客就 enabled=false，Render-All 会删除 8443 入站和对应路由。
 
 ## 10. 回滚
