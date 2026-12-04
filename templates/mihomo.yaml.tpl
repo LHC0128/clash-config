@@ -8,9 +8,9 @@
 # 用 {{ENTRY_GROUP}} 组在 TCP 与 UDP 入口之间手动切换；Claude/AI 组都跟随 {{ENTRY_GROUP}}。
 #
 # 路由模式：{{ROUTING_MODE}}（config.local.json 的 routing.mode）
-#   full  = 服务器端全量住宅（默认）：除本机/局域网/保留地址外，所有流量 → PROXY → ENTRY → VPS，
+#   split = 分流（默认）：Claude/AI 域名走住宅，国内站点直连，YouTube 与其余流量由 VPS 直出。
+#   full  = 可选服务器端全量住宅：除本机/局域网/保留地址外，所有流量 → PROXY → ENTRY → VPS，
 #           由服务端统一转给住宅代理，出口 IP 恒为静态住宅 IP。
-#   split = 可选分流：Claude/AI 域名走住宅，国内站点直连，YouTube 与其余流量由 VPS 直出。
 # 规则不在本文件里，由 profiles/Script.js 按模式注入（见该文件第 2 节）。
 # ============================================================================
 mixed-port: {{MIXED_PORT}}

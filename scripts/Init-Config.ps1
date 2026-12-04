@@ -18,8 +18,8 @@
   默认会开启 Hysteria2（QUIC/UDP）入口：随机密码 + 由 VPS IP 推出的证书域名（sslip.io），
   Render 时出 sing-box.json / hy2-link.txt / hy2-qr.png；不要 HY2 加 -NoHy2。
   -InstallXray 会顺带安装 Hysteria2 依赖（certbot + sing-box）。
-  默认路由模式是 full：服务器端全量住宅（VPS 的所有出站都走 residential，出口 IP 恒为住宅 IP）；
-  要回到「只让 Claude/AI/Google 走住宅」的旧分流方式，加 -RoutingMode split。
+  默认路由模式是 split：分流（Claude / OpenAI / Gemini / Google 系与专用浏览器隧道入口走住宅，YouTube 与其余由 VPS 直出，客户端国内直连）；
+  需要服务器端全量住宅（VPS 所有出站都走 residential）时，加 -RoutingMode full。
   想改默认值：-Sni / -Guest / -NoIpad / -NoHy2 / -ResProtocol / -RoutingMode / -ExpectedExitIp / -OutPath。
   退出码：0 = 配置已生成并通过校验；1 = 失败（看红色输出）。
 
@@ -46,7 +46,7 @@ param(
     [ValidateSet('socks5', 'http')][string]$ResProtocol = 'socks5',
 
     [string]$Sni = 'www.microsoft.com',
-    [ValidateSet('full', 'split')][string]$RoutingMode = 'full',
+    [ValidateSet('split', 'full')][string]$RoutingMode = 'split',
     [switch]$Guest,
     [switch]$NoIpad,
     [switch]$NoHy2,
@@ -322,9 +322,9 @@ $cfg.residential.country = $country.ToUpperInvariant()
 $cfg.residential.city = $city
 $cfg.residential.udp = $false
 
-# 路由模式：full（默认，服务器端全量住宅）/ split（可选分流）
+# 路由模式：split（默认，分流）/ full（可选，服务器端全量住宅）
 if (-not $cfg.PSObject.Properties['routing']) {
-    $cfg | Add-Member -NotePropertyName 'routing' -NotePropertyValue ([pscustomobject]@{ mode = 'full' })
+    $cfg | Add-Member -NotePropertyName 'routing' -NotePropertyValue ([pscustomobject]@{ mode = 'split' })
 }
 $cfg.routing.mode = $RoutingMode
 
@@ -343,6 +343,11 @@ $cfg.browser.mode = $browserMode
 $cfg.browser.preferred = 'auto'
 $cfg.browser.targetUrl = 'https://claude403.com/check/'
 $cfg.browser.probeUrl = 'https://claude.ai/cdn-cgi/trace'
+if ($cfg.browser.PSObject.Properties['extraProbeUrl']) {
+    $cfg.browser.extraProbeUrl = 'https://static.cloudflareinsights.com/cdn-cgi/trace'
+} else {
+    $cfg.browser | Add-Member -NotePropertyName 'extraProbeUrl' -NotePropertyValue 'https://static.cloudflareinsights.com/cdn-cgi/trace'
+}
 $cfg.browser.timezone = $profile.Timezone
 $cfg.browser.locale = $profile.Locale
 
@@ -374,7 +379,7 @@ Write-Host ''
 Write-Host '=== 初始化完成 ===' -ForegroundColor Green
 Write-Host ('VPS        : ' + $VpsHost + ':443（SSH ' + $SshUser + '@' + $VpsHost + ':' + $SshPort + '，别名 ' + $SshAlias + '）')
 Write-Host ('住宅出口   : ' + $exitIp + '  ' + $city + '/' + $cfg.residential.country + '  ' + $ResProtocol + '://' + $ResHost + ':' + $ResPort)
-Write-Host ('路由模式   : ' + $(if ($RoutingMode -eq 'full') { 'full（服务器端全量住宅：所有出站 → 住宅 IP）' } else { 'split（可选分流：Claude/AI/Google → 住宅，其余 VPS 直出）' }))
+Write-Host ('路由模式   : ' + $(if ($RoutingMode -eq 'full') { 'full（可选全量住宅：所有出站 → 住宅 IP）' } else { 'split（默认分流：Claude/AI/Google 及专用浏览器 → 住宅，其余 VPS 直出）' }))
 Write-Host ('浏览器     : ' + $browserMode + ' 模式，' + $profile.Timezone + ' / ' + $profile.Locale + $tzNote)
 Write-Host ('访客入口   : ' + $(if ($Guest) { '开（8443）' } else { '关' }))
 Write-Host ('iPad/OneXray: ' + $(if ($NoIpad) { '关' } else { '开（独立 UUID；Render 后生成 ipad-link.txt + ipad-qr.png）' }))

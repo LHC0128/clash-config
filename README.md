@@ -1,4 +1,4 @@
-# Clash + 服务器端全量住宅 IP + 断线保护 + 专用浏览器（可配置模板）
+# Clash + Claude 分流 + 断线保护 + 专用浏览器（可配置模板）
 
 > 这是一个**给别人用的模板项目**：它不包含任何人的 VPS IP、住宅代理、UUID 或密钥。
 > 你只需要提供 **VPS 的 SSH 账密**和 **静态住宅 IP 的账密**；UUID、REALITY 密钥、出口 IP、时区这些
@@ -20,41 +20,41 @@
 
 ## 这个项目解决什么
 
-默认把**所有流量**固定从**静态住宅 IP** 出去（服务器端全量住宅，出口 IP 恒为住宅 IP）；
-想回到「只让 Claude / AI 走住宅、其余由 VPS 直出」的分流方式，改一个配置项即可（见下面的「路由模式」）。
+默认把 **Claude / OpenAI / Gemini / Google 系**（以及专用浏览器隧道入口的**全部**流量）固定从**静态住宅 IP** 出去，YouTube 与其余流量走自己的 VPS，国内站点直连；
+想改成「服务器端全量住宅（所有流量都走住宅 IP）」，改一个配置项即可（见下面的「路由模式」）。
 同时提供：
 
 - Clash Verge Rev 的 TUN 全量接管（客户端规则按路由模式生成）
 - Claude 桌面版 / 原生 Claude Code 的防火墙 kill-switch（只允许 TUN 出站）
 - TUN 期间物理网卡 DNS Shield（防 DNS 泄漏）
-- 独立 profile 的专用浏览器，强制代理、出口 IP 校验、泄漏即杀
-- 默认的 SSH 隧道模式：浏览器不经过 Clash，直接走 VPS 的 Xray socks（没有 SSH 条件可回退 Clash 模式）
+- 独立 profile 的专用浏览器，强制代理、单出口住宅 + 首屏前全 target 时区/语言覆盖、出口 IP 校验、泄漏即杀
+- 默认的 SSH 隧道模式：浏览器不经过 Clash，直接走 VPS 的 Xray `socks-local`（强制全量住宅单出口；没有 SSH 条件可回退 Clash 模式）
 - **默认生成 iPad / 手机接入包**：443 加独立 UUID（`email: ipad`），生成 `build/client/ipad-link.txt` + `ipad-qr.png`，OneXray 扫码即用（见 [docs/onexray.md](docs/onexray.md)）
 - **默认生成 Hysteria2（QUIC/UDP）第二入口**：UDP 443（备 8443），客户端 `ENTRY` 组一键切换；证书自动用 Let's Encrypt（sslip.io），移动网络/丢包时用（见 [docs/hysteria2.md](docs/hysteria2.md)）
 
 ~~~
-你的 Windows ──TUN──► 你的 VPS（Xray / VLESS+REALITY）
-                        ├─ full（默认）全部出站 ──────► 你的静态住宅 IP（fail-closed）
-                        └─ split（可选）Claude/AI 域名 ─► 住宅 IP
-                                        YouTube / 其余 ─► VPS 直出
+你的 Windows ──TUN──► 你的 VPS（Xray / VLESS+REALITY + Hysteria2）
+                        ├─ split（默认）Claude/AI 域名 & 专用浏览器隧道 ─► 你的静态住宅 IP（fail-closed）
+                        │               YouTube / 其余 ─────────────────► VPS 直出
+                        └─ full（可选） 全部出站 ───────────────────────► 你的静态住宅 IP（fail-closed）
 ~~~
 
-## 路由模式：全量住宅（默认）/ 可选分流
+## 路由模式：分流（默认）/ 可选全量住宅
 
 | `routing.mode` | 服务端（Xray） | 客户端（Script.js） | 网站看到的出口 IP |
 |---|---|---|---|
-| `full`（**默认**） | 除 blocked / 访客入口外，**所有出站**都转给住宅 | 只直连本机/局域网/保留地址，其余全部进 VPS | 全部是**住宅 IP** |
-| `split`（可选） | 只有 Claude / OpenAI / Gemini / Google 系转给住宅；YouTube 与其余由 VPS 直出 | Claude/AI 分流 + 国内站点直连 | Claude 是住宅 IP，其它是 VPS IP |
+| `split`（**默认**） | Claude / OpenAI / Gemini / Google 系及专用浏览器隧道（`socks-local`）转给住宅；YouTube 与其余由 VPS 直出 | Claude/AI 分流 + 国内站点直连 | Claude/AI 与专用浏览器是**住宅 IP**，其它海外是 VPS IP，国内直连 |
+| `full`（可选） | 除 blocked / 访客入口外，**所有出站**都转给住宅 | 只直连本机/局域网/保留地址，其余全部进 VPS | 全部是**住宅 IP** |
 
 切换方法（两边必须一起换，只换一边会错配）：
 
-1. 改 `config.local.json` 的 `routing.mode`（`full` / `split`）；
+1. 改 `config.local.json` 的 `routing.mode`（`split` / `full`）；
 2. `.\scripts\Render-All.ps1` 重新生成 `build/`；
 3. 重新部署 VPS 配置（`vps/deploy.sh`）；
 4. 客户端重新选中 profile（或重跑 `.\scripts\Install-All.ps1`）。
 
-> 全量模式会把**所有**流量（含国内站点、系统更新、视频）都算进住宅流量，按量计费的住宅代理要留意额度；
-> 只想让 Claude 走住宅、其它走 VPS 机房 IP，就切 `split`。访客入口（8443）在两种模式下都保持 VPS 直出，不烧住宅流量。
+> 切换到 `full` 全量模式会把**所有**流量（含国内站点、系统更新、视频）都算进住宅流量，按量计费的住宅代理要留意额度；
+> 访客入口（8443）在两种模式下都保持 VPS 直出，不烧住宅流量。
 
 ## 你只需要回答 8 个值（其中 3 个有默认值）
 
@@ -79,7 +79,7 @@
 | 访客入口 8443 | 关闭 |
 | iPad / 手机（OneXray） | 默认开：443 加独立 UUID（`email: ipad`），生成 `ipad-link.txt` + `ipad-qr.png`；`-NoIpad` 关 |
 | Hysteria2（QUIC/UDP） | 默认开：UDP 443（备 8443），随机密码，Let's Encrypt 证书（`<VPS_IP>.sslip.io` 自动推导）；生成 `sing-box.json` + `hy2-link.txt` + `hy2-qr.png`；`-NoHy2` 关 |
-| 走住宅的流量 | **全量**（`routing.mode=full`）：服务端所有出站都走住宅，出口 IP 恒为住宅 IP |
+| 走住宅的流量 | **分流**（`routing.mode=split`，默认）：Claude / OpenAI / Gemini / Google 系及专用浏览器隧道入口走住宅，YouTube 与其余由 VPS 直出；可选 `full` 全量住宅 |
 | 客户端端口 | 混合 7897 / 外部控制器 9097 |
 | 节点名 / 组名 | VPS / PROXY / Claude / AI |
 | Verge profile | `localconfig` / `generated.yaml` |
@@ -140,7 +140,7 @@ ssh clash-vps "bash /tmp/clash-deploy.sh /tmp/xray-config.json /tmp/sing-box.jso
 | vps.guest | enabled / port / uuid | 可选访客入口，默认关闭 |
 | residential | protocol / host / port / username / password | 静态住宅代理 |
 | residential | expectedExitIp / country / city | 验收用；脚本会自动探测，必须与账号资料的城市一致 |
-| routing | mode | `full`（默认，服务器端全量住宅）或 `split`（可选分流）；改完要重新 Render 并同时更新 VPS 与客户端 |
+| routing | mode | `split`（默认，分流）或 `full`（可选，服务器端全量住宅）；改完要重新 Render 并同时更新 VPS 与客户端 |
 | client | mixedPort / controllerPort / nodeName | 本机端口、节点名 |
 | client | entryGroup | 入口切换组名，默认 `ENTRY` |
 | hy2 | enabled / port / altPort | Hysteria2 开关与 UDP 端口（默认 443 / 8443） |
@@ -177,8 +177,8 @@ windows/install-client.ps1 会：
 
 ## 专用浏览器
 
-- **隧道模式**（默认）：浏览器 → 127.0.0.1:1081 → SSH → VPS:1080 → VPS 路由（默认全量走住宅）。和 Clash 解耦，隧道断浏览器就打不开。
-- **Clash 模式**（回退）：浏览器 → 127.0.0.1:7897 → Clash → VPS → 路由（默认全量住宅）。不需要 SSH，由 Clash 规则决定入口。
+- **隧道模式**（默认）：浏览器 → 127.0.0.1:1081 → SSH → VPS:1080（`socks-local` 强制单出口走住宅，不泄露第三方 RUM/beacon）。和 Clash 解耦，隧道断浏览器就打不开。
+- **Clash 模式**（回退）：浏览器 → 127.0.0.1:7897 → Clash → VPS → 路由（`split` 按域名分流，`full` 全量住宅）。不需要 SSH，由 Clash 规则决定入口。
 
 隧道模式需要的 `ssh clash-vps` 别名，[scripts/Add-SshKey.ps1](scripts/Add-SshKey.ps1) 已经写好并验证过，**不用再跑旧的 windows\setup-ssh-tunnel.ps1**。
 切换模式只改 config.local.json 的 browser.mode，重新 Render，再重跑 Install-All。浏览器 profile/Cookie 不丢。
@@ -197,7 +197,7 @@ windows/install-client.ps1 会：
 连上后把路由改成 **All traffic through VPN**（OneXray 默认 Smart Routing 会把大陆站点直连）。
 
 - Claude 出口 = `residential.expectedExitIp`（和电脑一致）
-- 其它流量出口 = 住宅 IP（`full`，默认）／`vps.publicIp`（`split`）
+- 其它流量出口 = `vps.publicIp`（`split`，默认）／住宅 IP（`full`）
 - 详细步骤、验证、防封、吊销：[docs/onexray.md](docs/onexray.md)
 
 > 二维码就是节点凭据：不要发群、不要放公开图床。
@@ -222,8 +222,8 @@ windows/install-client.ps1 会：
 安装完不能只看「能上网」，要按两份参考配置对**内核实际加载的运行时配置**逐字段、逐规则核对：
 
 - 参考配置一：TUN（enable/stack/auto-route/dns-hijack）、嗅探（TLS/HTTP/QUIC）、DNS（fake-ip/fake-ip-filter/DoH/国内直连 DNS/nameserver-policy）、IPv6 关闭；
-- 参考配置二（仅 `routing.mode=split`）：Claude 规则块（42 条）必须在所有规则最前、顺序一致，其后无 Claude 规则，末尾保留 MATCH；
-  `full`（默认）时客户端只有 11 条「局域网直连 + MATCH」，参考二整段跳过并注明；**全局模式下规则不生效，同样跳过**；
+- 参考配置二（`routing.mode=split`，默认）：Claude 规则块（42 条）必须在所有规则最前、顺序一致，其后无 Claude 规则，末尾保留 MATCH；
+  切到 `full` 时客户端只有 11 条「局域网直连 + MATCH」，参考二整段跳过并注明；**全局模式下规则不生效，同样跳过**；
 - 6 项验收：系统代理关闭、Claude 是只含节点的手动选择组、模式=rule（全局出口=Claude/节点）、节点 UDP+XUDP、无机场订阅、无多余节点。
 
 权威来源是服务模式 runtime config（`C:\ProgramData\clash-verge-service\users\<owner>\runtime\config.yaml`），再用 mihomo REST API 交叉验证；只读，不改设置。

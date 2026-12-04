@@ -32,6 +32,7 @@
 [CmdletBinding()]
 param(
     [switch]$CheckOnly,
+    [switch]$DeepCheck,
     [switch]$ResetProfile,
     [switch]$TestBypass,
     [ValidateSet('auto', 'ego', 'chrome', 'edge', 'brave')][string]$UseBrowser = 'auto',
@@ -395,11 +396,15 @@ function Stop-ProxyCore($Core, [int]$ProxyPort) {
 
 # ---------------------------------------------------------------- 时区助手
 
-function Start-TimezoneAgent([int]$Port, [string]$Timezone, [string]$Locale) {
+function Start-TimezoneAgent([int]$Port, [string]$Timezone, [string]$Locale, [string]$NavigateUrl, [string]$ReadyFile) {
     if (-not (Test-Path -LiteralPath $script:AgentScript)) { return $null }
+    $agentLog = Join-Path $script:LogDir 'tz-agent.log'
+    $agentOut = Join-Path $script:LogDir 'tz-agent.out.log'
+    $agentErr = Join-Path $script:LogDir 'tz-agent.err.log'
     $args = @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $script:AgentScript + '"'),
-        '-Port', [string]$Port, '-Timezone', $Timezone, '-Locale', $Locale)
-    return (Start-Process -FilePath 'powershell.exe' -ArgumentList $args -WindowStyle Hidden -PassThru)
+        '-Port', [string]$Port, '-Timezone', $Timezone, '-Locale', $Locale,
+        '-NavigateUrl', ('"' + $NavigateUrl + '"'), '-ReadyFile', ('"' + $ReadyFile + '"'), '-LogPath', ('"' + $agentLog + '"'))
+    return (Start-Process -FilePath 'powershell.exe' -ArgumentList $args -WindowStyle Hidden -PassThru -RedirectStandardOutput $agentOut -RedirectStandardError $agentErr)
 }
 
 function Stop-TimezoneAgent($Agent) {
@@ -407,6 +412,69 @@ function Stop-TimezoneAgent($Agent) {
     try {
         $Agent.Refresh()
         if (-not $Agent.HasExited) { Stop-Process -Id $Agent.Id -Force -ErrorAction SilentlyContinue }
+    } catch { }
+}
+
+function Initialize-ProfileLocale([string]$ProfileDir, [string]$Locale) {
+    if (-not $ProfileDir -or -not $Locale) { return }
+    try {
+        $defaultDir = Join-Path $ProfileDir 'Default'
+        if (-not (Test-Path -LiteralPath $defaultDir)) { New-Item -ItemType Directory -Path $defaultDir -Force | Out-Null }
+        $langList = if ($Locale -match '^en') { "$Locale,en" } else { $Locale }
+        $utf8NoBom = New-Object Text.UTF8Encoding($false)
+
+        $prefPath = Join-Path $defaultDir 'Preferences'
+        $prefs = $null
+        $dirty = $false
+        if (Test-Path -LiteralPath $prefPath) {
+            try { $prefs = Get-Content -LiteralPath $prefPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $prefs = $null }
+        }
+        if ($null -eq $prefs) {
+            $prefs = [pscustomobject]@{}
+            $dirty = $true
+        }
+        if (-not ($prefs.PSObject.Properties['intl'])) {
+            $prefs | Add-Member -NotePropertyName 'intl' -NotePropertyValue ([pscustomobject]@{}) -Force
+            $dirty = $true
+        }
+        if ([string]$prefs.intl.accept_languages -ne $langList) {
+            $prefs.intl | Add-Member -NotePropertyName 'accept_languages' -NotePropertyValue $langList -Force
+            $dirty = $true
+        }
+        if (-not $prefs.intl.selected_languages -or [string]$prefs.intl.selected_languages -match 'zh') {
+            $prefs.intl | Add-Member -NotePropertyName 'selected_languages' -NotePropertyValue $langList -Force
+            $dirty = $true
+        }
+        if (-not ($prefs.PSObject.Properties['countryid_at_install']) -or [int]$prefs.countryid_at_install -eq 17230) {
+            # 21843 = 0x5553 ('US'), replacing 17230 = 0x434E ('CN')
+            $prefs | Add-Member -NotePropertyName 'countryid_at_install' -NotePropertyValue 21843 -Force
+            $dirty = $true
+        }
+        if ($dirty) {
+            [IO.File]::WriteAllText($prefPath, ($prefs | ConvertTo-Json -Depth 16 -Compress), $utf8NoBom)
+        }
+
+        $lsPath = Join-Path $ProfileDir 'Local State'
+        $ls = $null
+        $lsDirty = $false
+        if (Test-Path -LiteralPath $lsPath) {
+            try { $ls = Get-Content -LiteralPath $lsPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $ls = $null }
+        }
+        if ($null -eq $ls) {
+            $ls = [pscustomobject]@{}
+            $lsDirty = $true
+        }
+        if (-not ($ls.PSObject.Properties['intl'])) {
+            $ls | Add-Member -NotePropertyName 'intl' -NotePropertyValue ([pscustomobject]@{}) -Force
+            $lsDirty = $true
+        }
+        if ([string]$ls.intl.app_locale -ne $Locale) {
+            $ls.intl | Add-Member -NotePropertyName 'app_locale' -NotePropertyValue $Locale -Force
+            $lsDirty = $true
+        }
+        if ($lsDirty) {
+            [IO.File]::WriteAllText($lsPath, ($ls | ConvertTo-Json -Depth 16 -Compress), $utf8NoBom)
+        }
     } catch { }
 }
 
@@ -466,6 +534,7 @@ $core = $null
 $startedCore = $false
 $corePid = 0
 $agent = $null
+$tzReadyFile = ''
 $sessionWritten = $false
 $browser = $null
 $tunnelProc = $null
@@ -489,6 +558,8 @@ try {
     $proxyUrl    = [string]$config.ProxyUrl
     $expectExit  = [string]$config.ExpectExitIP
     $probeUrl    = [string]$config.ProbeUrl
+    $extraProbe  = [string](Get-Prop $config 'ExtraProbeUrl')
+    if ($extraProbe -and $extraProbe -notmatch '^https?://') { throw ("ExtraProbeUrl 必须是 http/https 地址：{0}" -f $extraProbe) }
     $targetUrl   = [string]$config.TargetUrl
     $proxyPort   = [int]([regex]::Match($proxyUrl, ':(\d{1,5})/?$')).Groups[1].Value
     $timezoneCfg = Get-Prop $config 'Timezone'
@@ -613,9 +684,99 @@ try {
         throw ("出口校验失败（{0} 次）：{1}" -f $retries, $lastError)
     }
 
-    if ($CheckOnly) {
-        Write-Output ('CHECK_OK: 出口 IP={0}；浏览器={1} {2}；代理={3}；探针={4}；时区={5}' -f `
-                $exitIp, $browser.Name, $browser.Version, (Sanitize-Text $proxyUrl), $probeUrl, $(if ($tzEnabled) { $tzId } else { '不启用' }))
+    # 额外探针：证明"非 Claude 域名"也从同一个住宅出口出去（单出口不变量）
+    if ($extraProbe) {
+        $extraIp = $null
+        $extraErr = ''
+        for ($i = 0; $i -lt $retries; $i++) {
+            try { $extraIp = Get-ExitIp -ProxyUrl $proxyUrl -ProbeUrl $extraProbe; $extraErr = '' } catch { $extraErr = $_.Exception.Message; $extraIp = $null }
+            if ($extraIp -eq $expectExit) { break }
+            if ($extraIp) {
+                $extraErr = ('额外探针出口不对：实测 {0}，期望 {1}（{2}）' -f $extraIp, $expectExit, $extraProbe)
+                Write-Log ('preflight extra: ' + $extraErr)
+            }
+            if ($i -lt $retries - 1) { Start-Sleep -Seconds 2 }
+        }
+        if ($extraIp -ne $expectExit) {
+            throw ("额外探针校验失败：{0}（{1}）" -f $extraProbe, $extraErr)
+        }
+    }
+
+    if ($CheckOnly -or $DeepCheck) {
+        # ---------- 风控体检：Profile 语言/地区/同步 + 时区助手日志 ----------
+        $riskNotes = New-Object System.Collections.Generic.List[string]
+        $prefFile = Join-Path (Join-Path $profile 'Default') 'Preferences'
+        if (Test-Path -LiteralPath $prefFile) {
+            try {
+                $pf = Get-Content -LiteralPath $prefFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                $pfIntl   = Get-Prop $pf 'intl'
+                $pfSync   = Get-Prop $pf 'sync'
+                $pfGoogle = Get-Prop $pf 'google'
+                $pfGsvc   = Get-Prop $pfGoogle 'services'
+                $accLang  = if ($pfIntl) { [string](Get-Prop $pfIntl 'accept_languages') } else { '' }
+                $selLang  = if ($pfIntl) { [string](Get-Prop $pfIntl 'selected_languages') } else { '' }
+                $cidVal   = Get-Prop $pf 'countryid_at_install'
+                $cid      = if ($null -ne $cidVal) { [int]$cidVal } else { 0 }
+                $syncOn   = [bool](Get-Prop $pfSync 'has_setup_completed') -or [bool](Get-Prop $pfGsvc 'account_id')
+                if ($accLang -match 'zh' -or $selLang -match 'zh') { $riskNotes.Add("WARN:Profile语言含zh($accLang/$selLang)") }
+                if ($cid -eq 17230) { $riskNotes.Add('WARN:countryid_at_install=CN(17230)') }
+                if ($syncOn) { $riskNotes.Add('WARN:检测到浏览器账号同步已开启') }
+                if ($riskNotes.Count -eq 0) { $riskNotes.Add("Profile=干净(lang=$accLang,cid=$cid,sync=off)") }
+            } catch {
+                $riskNotes.Add('WARN:Preferences读取失败')
+            }
+        } else {
+            $riskNotes.Add('Profile=未初始化(首次启动自动写入en-US)')
+        }
+
+        $tzLogPath = Join-Path $script:LogDir 'tz-agent.log'
+        $tzErrPath = Join-Path $script:LogDir 'tz-agent.err.log'
+        $tzErrHits = 0
+        if (Test-Path -LiteralPath $tzLogPath) {
+            $tail = @(Get-Content -LiteralPath $tzLogPath -Tail 50 -ErrorAction SilentlyContinue)
+            $tzErrHits = @($tail | Where-Object { $_ -match '\bERR\b' }).Count
+        }
+        $tzStderrLen = if (Test-Path -LiteralPath $tzErrPath) { (Get-Item -LiteralPath $tzErrPath).Length } else { 0 }
+        if ($tzErrHits -gt 0 -or $tzStderrLen -gt 0) {
+            $riskNotes.Add("WARN:tz-agent有报错(logErr=$tzErrHits,stderr=${tzStderrLen}B)")
+        } else {
+            $riskNotes.Add('tz-agent日志=正常')
+        }
+
+        if ($DeepCheck) {
+            Write-Output '--- DeepCheck（风控深度情报）---'
+            try {
+                $ipApiRaw = Invoke-ProxyHttpGet -ProxyUrl $proxyUrl -Url ("http://ip-api.com/json/{0}?fields=status,countryCode,regionName,city,timezone,isp,org,as,reverse,proxy,hosting" -f $exitIp) -TimeoutMs 10000
+                $ipApi = $ipApiRaw | ConvertFrom-Json
+                if ($ipApi -and $ipApi.status -eq 'success') {
+                    Write-Output ("  ip-api      : {0}/{1}/{2} | tz={3} | {4} | hosting={5} proxy={6} rDNS='{7}'" -f $ipApi.countryCode, $ipApi.regionName, $ipApi.city, $ipApi.timezone, $ipApi.as, $ipApi.hosting, $ipApi.proxy, $ipApi.reverse)
+                }
+            } catch { Write-Output ('  ip-api      : 查询失败 - ' + $_.Exception.Message) }
+
+            try {
+                $mmRaw = Invoke-ProxyHttpGet -ProxyUrl $proxyUrl -Url ("https://ip.guide/{0}" -f $exitIp) -TimeoutMs 10000
+                $mm = $mmRaw | ConvertFrom-Json
+                if ($mm -and $mm.location) {
+                    $mmCity = if ($mm.location.city) { [string]$mm.location.city } else { 'null' }
+                    $mmTz   = [string]$mm.location.timezone
+                    $tzDiff = if ($tzEnabled -and $mmTz -and ($mmTz -ne $tzId)) { " [注意: 与配置时区 $tzId 不一致]" } else { '' }
+                    Write-Output ("  MaxMind库   : {0}/{1} | tz={2}{3}" -f $mm.location.country, $mmCity, $mmTz, $tzDiff)
+                }
+            } catch { Write-Output ('  MaxMind库   : 查询失败 - ' + $_.Exception.Message) }
+
+            try {
+                $scamHtml = Invoke-ProxyHttpGet -ProxyUrl $proxyUrl -Url ("https://scamalytics.com/ip/{0}" -f $exitIp) -TimeoutMs 12000
+                $scScore = if ($scamHtml -match '"score"\s*:\s*"?(\d+)"?') { $Matches[1] } else { '?' }
+                $scRisk  = if ($scamHtml -match '"risk"\s*:\s*"([^"]+)"') { $Matches[1] } else { '?' }
+                $scSrv   = if ($scamHtml -match 'Server</th>\s*<td[^>]*>\s*(?:<[^>]+>\s*)*(Yes|No)') { $Matches[1] } else { '?' }
+                $scVpn   = if ($scamHtml -match 'Anonymizing VPN</th>\s*<td[^>]*>\s*(?:<[^>]+>\s*)*(Yes|No)') { $Matches[1] } else { '?' }
+                $scRes   = if ($scamHtml -match 'Residential Proxy</th>\s*<td[^>]*>\s*(?:<[^>]+>\s*)*(Yes|No)') { $Matches[1] } else { '?' }
+                Write-Output ("  Scamalytics : score={0} ({1}) | Server={2} | VPN={3} | ResProxy={4}" -f $scScore, $scRisk, $scSrv, $scVpn, $scRes)
+            } catch { Write-Output ('  Scamalytics : 查询失败 - ' + $_.Exception.Message) }
+        }
+
+        Write-Output ('CHECK_OK: 出口 IP={0}；浏览器={1} {2}；代理={3}；探针={4}；时区={5}；体检=[{6}]' -f `
+                $exitIp, $browser.Name, $browser.Version, (Sanitize-Text $proxyUrl), $probeUrl, $(if ($tzEnabled) { $tzId } else { '不启用' }), ($riskNotes -join '; '))
         exit 0
     }
 
@@ -637,8 +798,25 @@ try {
 
         $forwardUrl = $targetUrl
         if ($Url -and @($Url).Count -gt 0 -and $Url[0]) { $forwardUrl = [string]$Url[0] }
-        $forwardArgs = '--user-data-dir="' + $profile + '" --proxy-server="' + $proxyUrl + '" --new-window "' + $forwardUrl + '"'
-        Start-Process -FilePath $browser.Path -ArgumentList $forwardArgs | Out-Null
+        # 转交路径也带全硬化参数：万一原实例刚好死了、由它接管，不能出现"半套硬化"的窗口
+        $fwd = New-Object System.Collections.Generic.List[string]
+        $fwd.Add('--user-data-dir="' + $profile + '"')
+        if (-not $TestBypass) {
+            $fwd.Add('--proxy-server="' + $proxyUrl + '"')
+            $fwd.Add('--proxy-bypass-list="<-loopback>"')
+            $fwd.Add('--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"')
+            $fwd.Add('--disable-quic')
+            $fwd.Add('--force-webrtc-ip-handling-policy=disable_non_proxied_udp')
+        }
+        $fwd.Add('--disable-extensions')
+        $fwd.Add('--no-first-run')
+        if ($tzEnabled) {
+            $fwd.Add('--accept-lang=' + $tzLocale)
+            $fwd.Add('--lang=' + $tzLocale)
+        }
+        $fwd.Add('--new-window')
+        $fwd.Add('"' + $forwardUrl + '"')
+        Start-Process -FilePath $browser.Path -ArgumentList ($fwd -join ' ') | Out-Null
         Write-Log ('single-instance: 转交 URL ' + $forwardUrl)
         exit 0
     }
@@ -659,10 +837,20 @@ try {
         Write-Log 'start: profile 已重置'
     }
     if (-not (Test-Path -LiteralPath $profile)) { New-Item -ItemType Directory -Path $profile -Force | Out-Null }
+    if ($tzEnabled) { Initialize-ProfileLocale -ProfileDir $profile -Locale $tzLocale }
 
     # ---------- 启动浏览器 ----------
     $launchUrl = $targetUrl
     if ($Url -and @($Url).Count -gt 0 -and $Url[0]) { $launchUrl = [string]$Url[0] }
+
+    # 时区/语言开启时，浏览器先落在 about:blank；助手接管覆盖后再导航到目标页，
+    # 保证首屏（含 Cloudflare 这类页面脚本）读到的是覆盖后的值。
+    $startUrl = $launchUrl
+    if ($tzEnabled) {
+        $startUrl = 'about:blank'
+        $tzReadyFile = Join-Path $script:RuntimeDir 'tz-ready'
+        Remove-Item -LiteralPath $tzReadyFile -Force -ErrorAction SilentlyContinue
+    }
 
     $flags = New-Object System.Collections.Generic.List[string]
     $flags.Add('--user-data-dir="' + $profile + '"')
@@ -680,7 +868,10 @@ try {
     $flags.Add('--disable-background-mode')
     $flags.Add('--no-first-run')
     $flags.Add('--no-default-browser-check')
-    if ($tzEnabled) { $flags.Add('--accept-lang=' + $tzLocale) }
+    if ($tzEnabled) {
+        $flags.Add('--accept-lang=' + $tzLocale)
+        $flags.Add('--lang=' + $tzLocale)
+    }
 
     $cdpPort = 0
     if ($tzEnabled) {
@@ -689,14 +880,28 @@ try {
     }
 
     $flags.Add('--new-window')
-    $flags.Add('"' + $launchUrl + '"')
+    $flags.Add('"' + $startUrl + '"')
 
     Start-Process -FilePath $browser.Path -ArgumentList ($flags -join ' ') | Out-Null
 
     if ($tzEnabled) {
-        $agent = Start-TimezoneAgent -Port $cdpPort -Timezone $tzId -Locale $tzLocale
+        $agent = Start-TimezoneAgent -Port $cdpPort -Timezone $tzId -Locale $tzLocale -NavigateUrl $launchUrl -ReadyFile $tzReadyFile
         if ($agent) { Write-Log ('tz: 助手已启动 pid=' + $agent.Id + ' tz=' + $tzId + ' cdp=' + $cdpPort) }
-        else { Write-Log 'tz: 助手没起来，时区保持本机值' }
+        else { throw '时区/语言助手没有启动，已按 fail-closed 关闭。' }
+
+        # 助手接管失败（未写 ready）就不放行，避免出现"没有覆盖"的页面
+        # 给冷启动（新 Profile 初始化 + C# 首次编译）留足 25 秒缓冲，平时热启动 <1 秒即完成
+        $ready = $false
+        for ($i = 0; $i -lt 250; $i++) {
+            if (Test-Path -LiteralPath $tzReadyFile) { $ready = $true; break }
+            $agent.Refresh()
+            if ($agent.HasExited) { break }
+            Start-Sleep -Milliseconds 100
+        }
+        if (-not $ready) {
+            throw ('时区/语言助手没有在 25 秒内接管浏览器（导航未完成），已按 fail-closed 关闭：' + $launchUrl + '（详见 logs\tz-agent.log）')
+        }
+        Write-Log 'tz: 首屏已覆盖并导航'
     }
 
     # 等主进程出现（优先取有可见窗口的那个；有的浏览器会先起一个引导进程）
@@ -736,6 +941,7 @@ try {
     # ---------- 看门狗 ----------
     $nextHealth = (Get-Date).AddSeconds(20)
     $healthFailures = 0
+    $extraFailures = 0
     $graceUntil = (Get-Date).AddSeconds(3)
     $leak = $null
     $sawWindow = $false
@@ -778,6 +984,14 @@ try {
             }
         }
 
+        # 时区/语言助手是覆盖的唯一来源：它死了，页面就退回系统时区，按泄漏处理
+        if ($agent -and $hasWindow -and (Get-Date) -gt $graceUntil) {
+            try {
+                $agent.Refresh()
+                if ($agent.HasExited) { $leak = '时区/语言助手已退出，页面覆盖失效'; break }
+            } catch { }
+        }
+
         if ($startedCore -and $core) {
             $core.Refresh()
             if ($core.HasExited) { $leak = '自建核心已退出，浏览器将关闭'; break }
@@ -805,18 +1019,37 @@ try {
         if ($leak) { break }
 
         if ((Get-Date) -ge $nextHealth) {
+            $healthOk = $true
             try {
                 $ip = Get-ExitIp -ProxyUrl $proxyUrl -ProbeUrl $probeUrl
                 if ($ip -ne $expectExit) {
                     $leak = ('出口 IP 变成 {0}，期望 {1}' -f $ip, $expectExit)
                     break
                 }
-                if ($healthFailures -gt 0) { Write-Log 'health: 已恢复' }
-                $healthFailures = 0
             } catch {
+                $healthOk = $false
                 $healthFailures++
                 Write-Log ('health: 第 {0}/3 次失败：{1}' -f $healthFailures, $_.Exception.Message)
                 if ($healthFailures -ge 3) { $leak = ('出口连续 3 次不可用：' + $_.Exception.Message); break }
+            }
+            if ($extraProbe) {
+                try {
+                    $ip2 = Get-ExitIp -ProxyUrl $proxyUrl -ProbeUrl $extraProbe
+                    if ($ip2 -ne $expectExit) {
+                        $leak = ('额外探针出口变成 {0}，期望 {1}（{2}）' -f $ip2, $expectExit, $extraProbe)
+                        break
+                    }
+                } catch {
+                    $healthOk = $false
+                    $extraFailures++
+                    Write-Log ('health extra: 第 {0}/3 次失败：{1}' -f $extraFailures, $_.Exception.Message)
+                    if ($extraFailures -ge 3) { $leak = ('额外探针连续 3 次不可用：' + $_.Exception.Message); break }
+                }
+            }
+            if ($healthOk) {
+                if ($healthFailures -gt 0 -or $extraFailures -gt 0) { Write-Log 'health: 已恢复' }
+                $healthFailures = 0
+                $extraFailures = 0
             }
             $nextHealth = (Get-Date).AddSeconds(20)
         }
@@ -840,10 +1073,12 @@ try {
     Write-Log ('FAIL: ' + $reason)
 
     if ($startedCore) { try { Stop-ProxyCore -Core $core -ProxyPort $proxyPort } catch { } }
-    try { if ($browser) { [void](Stop-ProfileProcesses $browser.Profile) } } catch { }
+    if (-not ($CheckOnly -or $DeepCheck)) {
+        try { if ($browser) { [void](Stop-ProfileProcesses $browser.Profile) } } catch { }
+    }
     Stop-TimezoneAgent $agent
 
-    if ($CheckOnly) {
+    if ($CheckOnly -or $DeepCheck) {
         Write-Host ('CHECK_FAILED: ' + $reason) -ForegroundColor Red
     } else {
         Show-Message ("专用浏览器没能启动：`n`n" + $reason + "`n`n（已按 fail-closed 处理：不启动浏览器）")
@@ -860,6 +1095,9 @@ try {
                 Write-Log 'tunnel: 已关闭本次建立的隧道'
             }
         } catch { }
+    }
+    if ($tzReadyFile) {
+        try { Remove-Item -LiteralPath $tzReadyFile -Force -ErrorAction SilentlyContinue } catch { }
     }
     if ($sessionWritten) {
         try { Remove-Item -LiteralPath $script:SessionPath -Force -ErrorAction SilentlyContinue } catch { }

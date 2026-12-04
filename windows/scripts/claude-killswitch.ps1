@@ -44,27 +44,91 @@ function Write-KsLog([string]$msg) {
 # --- programs that must be pinned to the TUN adapter -------------------------
 function Get-KillSwitchPrograms {
     $out = New-Object System.Collections.ArrayList
+    $appxRoots = New-Object System.Collections.ArrayList
 
-    $pkg = Get-AppxPackage -Name Claude -ErrorAction SilentlyContinue
-    if ($pkg -and $pkg.InstallLocation) {
-        foreach ($rel in @('app\claude.exe', 'app\resources\cowork-svc.exe')) {
-            $p = Join-Path $pkg.InstallLocation $rel
-            if (Test-Path -LiteralPath $p) { [void]$out.Add($p) }
+    # 1) MSIX / Store Claude Desktop:
+    #    -AllUsers is required when the scheduled task runs as SYSTEM (otherwise
+    #    Get-AppxPackage returns empty for per-user Store packages).
+    $pkgs = @()
+    try { $pkgs += @(Get-AppxPackage -AllUsers -Name Claude -ErrorAction SilentlyContinue) } catch { }
+    try { $pkgs += @(Get-AppxPackage -Name Claude -ErrorAction SilentlyContinue) } catch { }
+    foreach ($pkg in $pkgs) {
+        if ($pkg -and $pkg.InstallLocation -and (Test-Path -LiteralPath $pkg.InstallLocation)) {
+            [void]$appxRoots.Add($pkg.InstallLocation)
         }
-    } else {
-        foreach ($p in @(
-            (Join-Path $env:ProgramFiles 'Claude\Claude.exe'),
-            (Join-Path $env:LOCALAPPDATA 'Programs\Claude\Claude.exe')
-        )) {
+    }
+
+    # Fallback: scan WindowsApps\Claude_* only if Appx queries found nothing
+    if ($appxRoots.Count -eq 0) {
+        $winApps = Join-Path $env:ProgramFiles 'WindowsApps'
+        try {
+            if (Test-Path -LiteralPath $winApps) {
+                foreach ($dir in @(Get-ChildItem -LiteralPath $winApps -Directory -Filter 'Claude_*' -ErrorAction SilentlyContinue)) {
+                    if (Test-Path -LiteralPath (Join-Path $dir.FullName 'app\claude.exe')) {
+                        [void]$appxRoots.Add($dir.FullName)
+                    }
+                }
+            }
+        } catch { }
+    }
+
+    foreach ($root in @($appxRoots | Sort-Object -Unique)) {
+        $found = @()
+        try {
+            $found = @(Get-ChildItem -LiteralPath $root -Recurse -Filter '*.exe' -File -ErrorAction SilentlyContinue)
+        } catch { }
+        foreach ($f in $found) {
+            [void]$out.Add($f.FullName)
+        }
+        # Safety net in case recursive listing is partially restricted
+        foreach ($rel in @('app\claude.exe', 'app\resources\cowork-svc.exe')) {
+            $p = Join-Path $root $rel
             if (Test-Path -LiteralPath $p) { [void]$out.Add($p) }
         }
     }
 
-    # Native Claude Code binary (npm-installed node.exe shim is NOT covered on
-    # purpose: blocking node.exe would affect unrelated Node programs).
+    # 2) Non-MSIX / standalone Claude Desktop installations (including per-user
+    #    profiles when this script is invoked under SYSTEM)
+    $desktopDirs = New-Object System.Collections.ArrayList
+    foreach ($d in @(
+        (Join-Path $env:ProgramFiles 'Claude'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Claude'),
+        (Join-Path $env:LOCALAPPDATA 'AnthropicClaude')
+    )) {
+        if ($d -and (Test-Path -LiteralPath $d)) { [void]$desktopDirs.Add($d) }
+    }
+    $usersRoot = Join-Path $env:SystemDrive 'Users'
+    if (Test-Path -LiteralPath $usersRoot) {
+        foreach ($u in @(Get-ChildItem -LiteralPath $usersRoot -Directory -ErrorAction SilentlyContinue)) {
+            foreach ($sub in @('AppData\Local\Programs\Claude', 'AppData\Local\AnthropicClaude')) {
+                $cand = Join-Path $u.FullName $sub
+                if (Test-Path -LiteralPath $cand) { [void]$desktopDirs.Add($cand) }
+            }
+        }
+    }
+    foreach ($d in @($desktopDirs | Sort-Object -Unique)) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $d -Recurse -Filter '*.exe' -File -ErrorAction SilentlyContinue)) {
+            [void]$out.Add($f.FullName)
+        }
+    }
+
+    # 3) Native Claude Code binary (npm-installed node.exe shim is NOT covered on
+    #    purpose: blocking node.exe would affect unrelated Node programs).
     $cc = Get-Command claude -ErrorAction SilentlyContinue
     if ($cc -and $cc.Source -and $cc.Source.ToLower().EndsWith('.exe')) {
         if (Test-Path -LiteralPath $cc.Source) { [void]$out.Add($cc.Source) }
+    }
+    if (Test-Path -LiteralPath $usersRoot) {
+        foreach ($u in @(Get-ChildItem -LiteralPath $usersRoot -Directory -ErrorAction SilentlyContinue)) {
+            $ccExe = Join-Path $u.FullName '.local\bin\claude.exe'
+            if (Test-Path -LiteralPath $ccExe) { [void]$out.Add($ccExe) }
+            $ccVerDir = Join-Path $u.FullName '.local\share\claude\versions'
+            if (Test-Path -LiteralPath $ccVerDir) {
+                foreach ($f in @(Get-ChildItem -LiteralPath $ccVerDir -Recurse -Filter '*.exe' -File -ErrorAction SilentlyContinue)) {
+                    [void]$out.Add($f.FullName)
+                }
+            }
+        }
     }
 
     return @($out | Sort-Object -Unique)
@@ -72,9 +136,20 @@ function Get-KillSwitchPrograms {
 
 function Get-ClaudeCodeNote {
     $cc = Get-Command claude -ErrorAction SilentlyContinue
-    if (-not $cc) { return 'claude code: not installed' }
-    if ($cc.Source -and $cc.Source.ToLower().EndsWith('.exe')) { return 'claude code: native exe ' + $cc.Source }
-    return 'claude code: npm/node based (' + $cc.Source + ') -> NOT covered, node.exe is shared'
+    if ($cc) {
+        if ($cc.Source -and $cc.Source.ToLower().EndsWith('.exe')) { return 'claude code: native exe ' + $cc.Source }
+        return 'claude code: npm/node based (' + $cc.Source + ') -> NOT covered, node.exe is shared'
+    }
+    $usersRoot = Join-Path $env:SystemDrive 'Users'
+    if (Test-Path -LiteralPath $usersRoot) {
+        $hits = @()
+        foreach ($u in @(Get-ChildItem -LiteralPath $usersRoot -Directory -ErrorAction SilentlyContinue)) {
+            $p = Join-Path $u.FullName '.local\bin\claude.exe'
+            if (Test-Path -LiteralPath $p) { $hits += $p }
+        }
+        if ($hits.Count -gt 0) { return 'claude code: native exe ' + ($hits -join ', ') }
+    }
+    return 'claude code: not installed'
 }
 
 # --- physical network adapters (everything except the proxy TUN) --------------

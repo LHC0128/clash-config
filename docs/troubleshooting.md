@@ -27,8 +27,8 @@
 | 所有网站打不开 | 节点连不上 / VPS 443 不通 | 先 ssh 到 VPS，systemctl status xray；从 VPS 本机 curl 测试 |
 | REALITY authentication failed | 客户端缺 MLKEM / 公钥或 shortId 不对 | 用 Verge 2.5.10+ 自带内核；核对 xray x25519 的 Public key 与 shortId |
 | Claude 出口是 VPS IP | 服务端没命中 Claude 路由 / 住宅挂了 | 看 journalctl -u xray；确认 residential outbound 和路由顺序 |
-| 普通流量出口不符合预期 | `routing.mode` 与实际部署不一致 / 本机规则直连 / TUN 没接管 | full（默认）普通出口应为**住宅 IP**，split 应为 VPS IP；先看 `build/summary.txt` 的 Routing 行，再确认 profile 选中、TUN 开、系统代理关、VPS 已部署同一份配置 |
-| 国内站点变慢或打不开（full 模式） | 全量住宅：国内流量也绕到住宅出口 | 这是全量模式的代价；要国内直连就改 `routing.mode=split`，重新 Render + 部署 VPS + 重装客户端 |
+| 普通流量出口不符合预期 | `routing.mode` 与实际部署不一致 / 本机规则直连 / TUN 没接管 | split（默认）普通出口应为 VPS IP，full 应为**住宅 IP**；先看 `build/summary.txt` 的 Routing 行，再确认 profile 选中、TUN 开、系统代理关、VPS 已部署同一份配置 |
+| 国内站点变慢或打不开（full 模式） | 全量住宅：国内流量也绕到住宅出口 | 这是全量模式的代价；要国内直连就改回 `routing.mode=split`，重新 Render + 部署 VPS + 重装客户端 |
 | 只有浏览器能上网 | 没开 TUN | 开 TUN；或检查其它程序是否被防火墙单独拦截 |
 | 物理网卡 DNS 不是 198.18.0.2 | DNS Shield 任务没跑 / TUN 未 Up | 手动跑 windows/scripts/tun-dns-shield.ps1 -Action Apply；等 1 分钟 |
 | kill-switch 显示 SKIP | 没装 Claude 桌面版 / 原生 Claude Code | 正常；装好后跑 claude-killswitch.ps1 -Action Apply |
@@ -61,7 +61,7 @@
 | Render 报 `ipad.uuid 不能和 vps.uuid 相同` | iPad 复用了电脑的 UUID | 生成独立 UUID（这样能单独吊销） |
 | 扫码后连上但所有网页打不开 | OneXray 默认 Smart Routing 把大陆站点直连，或客户端不支持 REALITY ML-KEM | 路由改 **All traffic through VPN**；老客户端换 OneXray |
 | `ipleak.net` 不是住宅 IP | 服务端没部署新配置 / 分流未命中 | 先确认 443 已部署、节点能通；VPS 上从 1080 探测住宅出口 |
-| `api.ipify.org` 的 IP 不对 | 流量没全量进 VPN / 服务端没走住宅 | full（默认）应为**住宅 IP**，split 应为 VPS IP；检查 OneXray 路由模式、节点是否选中、VPS 是否部署了同一份配置 |
+| `api.ipify.org` 的 IP 不对 | 流量没全量进 VPN / 服务端没走住宅 | split（默认）应为 VPS IP，full 应为**住宅 IP**；检查 OneXray 路由模式、节点是否选中、VPS 是否部署了同一份配置 |
 | 检测页显示中国运营商 IPv6 | 系统级泄漏 | VPN Tunnel 里开 **Capture all traffic**、保持 **Use IPv6**；别把当前 Wi-Fi 加进「断开 VPN」列表 |
 | 换 UUID 后旧二维码还能连 | 只改了 config，没重新部署 | 重新 Render → `vps/deploy.sh`；旧 UUID 从 443 入站消失后才真正失效 |
 

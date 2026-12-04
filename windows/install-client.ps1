@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  新电脑一键安装：Clash Verge 配置 + 路由（默认服务器端全量住宅，可切分流）+ kill-switch + DNS 防泄漏 + 计划任务。
+  新电脑一键安装：Clash Verge 配置 + 路由（默认分流，可选服务器端全量住宅）+ kill-switch + DNS 防泄漏 + 计划任务。
 .DESCRIPTION
   前提：Windows 10/11 x64、管理员 PowerShell、已安装 Clash Verge Rev 2.5.10（或 >=2.5）。
   本脚本只改本机 Verge 配置和 Windows 策略，不动 VPS。

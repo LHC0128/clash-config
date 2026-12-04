@@ -8,9 +8,9 @@
   默认还会生成 Hysteria2（QUIC/UDP）入口：build/vps/sing-box.json + build/vps/sing-box-hy2.service
   （服务端 sing-box 旁路），以及 build/client/hy2-link.txt + hy2-qr.png（UDP 443/8443 两个客户端入口；hy2.enabled=false 可关）。
   客户端 profile 里会多一个 ENTRY 选择组（VPS / VPS-HY2 / VPS-HY2-8443），Claude/AI/PROXY 都跟随它。
-  路由模式由 config.local.json 的 routing.mode 决定（默认 full）：
-    full  = 服务器端全量住宅：服务端所有出站都转给 residential，客户端只直连本机/局域网，出口 IP 恒为住宅 IP；
-    split = 可选分流：只有 Claude / OpenAI / Gemini / Google 系走住宅，YouTube 与其余由 VPS 直出，客户端国内站点直连。
+  路由模式由 config.local.json 的 routing.mode 决定（默认 split）：
+    split = 分流（默认）：Claude / OpenAI / Gemini / Google 系及专用浏览器隧道入口走住宅，YouTube 与其余由 VPS 直出，客户端国内站点直连；
+    full  = 可选服务器端全量住宅：服务端所有出站都转给 residential，客户端只直连本机/局域网，出口 IP 恒为住宅 IP。
   生成后由 Install-All.ps1 安装客户端，或按 docs/vps.md 部署服务端。
 .EXAMPLE
   .\scripts\Render-All.ps1
@@ -80,20 +80,20 @@ if ($cfg.client.profileUid -notmatch '^[A-Za-z0-9_-]+$') { throw 'client.profile
 $protocol = [string]$cfg.residential.protocol
 if ($protocol -notin @('socks5', 'http')) { throw 'residential.protocol 只支持 socks5 或 http。' }
 
-# ---- 路由模式：full（默认，服务器端全量住宅）/ split（可选分流） ---------------
-$routingMode = 'full'
+# ---- 路由模式：split（默认，分流）/ full（可选，服务器端全量住宅） -----------
+$routingMode = 'split'
 if ($cfg.PSObject.Properties['routing'] -and $cfg.routing -and $cfg.routing.mode) {
     $routingMode = ([string]$cfg.routing.mode).Trim().ToLowerInvariant()
 }
-if ($routingMode -notin @('full', 'split')) {
-    throw ('routing.mode 只支持 full（服务器端全量住宅）或 split（可选分流），当前是：' + $routingMode)
+if ($routingMode -notin @('split', 'full')) {
+    throw ('routing.mode 只支持 split（默认分流）或 full（可选服务器端全量住宅），当前是：' + $routingMode)
 }
 $isFullRouting = ($routingMode -eq 'full')
-# 服务端兜底出站：full = residential（全量住宅）；split = direct（其余流量由 VPS 直出）
+# 服务端兜底出站：split = direct（其余流量由 VPS 直出）；full = residential（全量住宅）
 $defaultOutbound = if ($isFullRouting) { 'residential' } else { 'direct' }
 # YouTube 例外：split 下直出以省住宅流量；full 下也走住宅（全量就是全量）
 $youtubeOutbound = if ($isFullRouting) { 'residential' } else { 'direct' }
-$routingLabel = if ($isFullRouting) { 'full（服务器端全量住宅：所有出站 → 住宅 IP）' } else { 'split（可选分流：Claude/AI/Google → 住宅，其余 VPS 直出）' }
+$routingLabel = if ($isFullRouting) { 'full（可选全量住宅：所有出站 → 住宅 IP）' } else { 'split（默认分流：Claude/AI/Google 及专用浏览器 → 住宅，其余 VPS 直出）' }
 if ($cfg.vps.guest -and $cfg.vps.guest.enabled) {
     Req $cfg.vps.guest.port 'vps.guest.port'
     Req $cfg.vps.guest.uuid 'vps.guest.uuid'
@@ -237,18 +237,25 @@ $profilesMap = @{
 }
 $profiles = Render (Join-Path $Templates 'profiles.yaml.tpl') $profilesMap
 Write-Text (Join-Path $clientOut 'profiles.yaml') $profiles
-Copy-Item -LiteralPath (Join-Path $Templates 'dns_config.yaml') -Destination (Join-Path $clientOut 'dns_config.yaml') -Force
+$dnsGroup = if ($isFullRouting) { [string]$cfg.client.proxyGroup } else { [string]$cfg.client.claudeGroup }
+$dnsConfig = Render (Join-Path $Templates 'dns_config.yaml') @{ 'DNS_GROUP' = $dnsGroup }
+Write-Text (Join-Path $clientOut 'dns_config.yaml') $dnsConfig
 
 # ---- 生成浏览器配置 --------------------------------------------------------
 $mode = [string]$cfg.browser.mode
 if ($mode -notin @('clash', 'tunnel')) { throw 'browser.mode 只支持 clash 或 tunnel。' }
 $proxyUrl = if ($mode -eq 'tunnel') { 'socks5://127.0.0.1:' + [string]$cfg.browser.tunnelLocalPort } else { 'http://127.0.0.1:' + [string]$cfg.client.mixedPort }
+$extraProbeUrl = 'https://static.cloudflareinsights.com/cdn-cgi/trace'
+if ($cfg.browser.PSObject.Properties['extraProbeUrl']) {
+    $extraProbeUrl = [string]$cfg.browser.extraProbeUrl
+}
 $launcher = [ordered]@{
     '_说明' = '由 scripts/Render-All.ps1 生成；改 config.local.json 后重新生成'
     'ProxyUrl' = $proxyUrl
     'ExpectExitIP' = [string]$cfg.residential.expectedExitIp
     'TargetUrl' = [string]$cfg.browser.targetUrl
     'ProbeUrl' = [string]$cfg.browser.probeUrl
+    'ExtraProbeUrl' = $extraProbeUrl
     'ProbeRetries' = 5
     'Tunnel' = [ordered]@{
         'Enabled' = ($mode -eq 'tunnel')

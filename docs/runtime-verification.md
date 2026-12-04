@@ -19,9 +19,9 @@
 ## 2. 判定口径
 
 - **参考配置一**（TUN / 嗅探 / DNS / IPv6）：每个字段都比，值必须一致。
-- **参考配置二**（分流规则）：**只在 `routing.mode=split` 时核对**。此时 `mode: rule` 逐条比，Claude 规则块
+- **参考配置二**（分流规则）：**在 `routing.mode=split`（默认）时核对**。此时 `mode: rule` 逐条比，Claude 规则块
   （本项目 42 条）必须在所有规则最前、顺序一致，其后不得再出现 Claude 规则；末尾保留 `MATCH`。
-  **`routing.mode=full`（默认，服务器端全量住宅）时客户端只注入 11 条规则**（Anthropic IPv6 拒绝 + 本机/局域网/
+  **切换到 `routing.mode=full`（可选，服务器端全量住宅）时客户端只注入 11 条规则**（Anthropic IPv6 拒绝 + 本机/局域网/
   Tailscale 直连 + `MATCH`），没有 Claude 块，参考二整段跳过并在表里注明「full 模式，规则由服务端统一转住宅」。
   **切到 mihomo 的全局模式（mode: global）时规则同样不生效，参考二也整段跳过并注明。**
 - 客户端语法不同按语义对应（如 `dns-hijack: any:53`、端口范围 `8080-8880`）。
@@ -79,9 +79,9 @@ dns:
     '+.lan,+.local': system
 ```
 
-## 5. 参考配置二：分流规则（仅 `routing.mode=split`）
+## 5. 参考配置二：分流规则（`routing.mode=split`，默认）
 
-> `routing.mode=full`（默认）下不适用：客户端只有 11 条「本机/局域网直连 + MATCH」，Claude 走住宅靠服务端
+> 切换到 `routing.mode=full`（可选全量住宅）下不适用：客户端只有 11 条「本机/局域网直连 + MATCH」，Claude 走住宅靠服务端
 > 全量转发出站保证（见 `build/vps/config.json` 最后一条 `network=tcp,udp → residential`）。
 
 `find-process-mode: always`，并且 Claude 规则块必须在所有规则最前。Claude 块的权威来源是

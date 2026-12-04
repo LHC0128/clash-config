@@ -27,9 +27,9 @@ $script:Pass = 0
 $script:Warn = 0
 $script:Fail = 0
 
-# 路由模式：full = 服务器端全量住宅（普通流量也应从住宅 IP 出去）；split = 可选分流（普通流量走 VPS IP）
-$routingMode = 'full'
-$ExpectOtherIp = ''
+# 路由模式：split（默认，分流：普通流量走 VPS IP）/ full（可选，服务器端全量住宅：普通流量也走住宅 IP）
+$routingMode = 'split'
+$ExpectOtherIp = $ExpectVpsIp
 $OtherLabel = 'VPS'
 
 if ($ConfigPath) {
@@ -42,7 +42,7 @@ if ($ConfigPath) {
     if ($cfg.PSObject.Properties['routing'] -and $cfg.routing -and $cfg.routing.mode) {
         $routingMode = ([string]$cfg.routing.mode).Trim().ToLowerInvariant()
     }
-    if ($routingMode -notin @('full', 'split')) { $routingMode = 'full' }
+    if ($routingMode -notin @('split', 'full')) { $routingMode = 'split' }
     if ($routingMode -eq 'full') { $ExpectOtherIp = $ExpectClaudeIp; $OtherLabel = '住宅' }
     else { $ExpectOtherIp = $ExpectVpsIp; $OtherLabel = 'VPS' }
 }
@@ -84,7 +84,7 @@ function Get-Ip([string]$Text) {
 $script:Curl = Join-Path $env:SystemRoot 'System32\curl.exe'
 Write-Host ''
 Write-Host '=== 新电脑验收 ===' -ForegroundColor Cyan
-Write-Host ('路由模式：' + $(if ($routingMode -eq 'full') { 'full（服务器端全量住宅：Claude 与普通流量都应从住宅 IP 出去）' } else { 'split（可选分流：Claude → 住宅，普通流量 → VPS）' }))
+Write-Host ('路由模式：' + $(if ($routingMode -eq 'full') { 'full（可选全量住宅：Claude 与普通流量都应从住宅 IP 出去）' } else { 'split（默认分流：Claude/AI → 住宅，普通流量 → VPS）' }))
 
 if (-not (Test-Path -LiteralPath $script:Curl)) {
     Add-Result 'FAIL' 'curl.exe' '找不到，无法做出口检查（Windows 10 1803+ 应自带）'

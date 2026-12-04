@@ -45,11 +45,11 @@ powershell -ExecutionPolicy Bypass -File .\windows\scripts\claude-killswitch.ps1
 ## 2. TUN 与客户端规则
 
 - Verge 打开 TUN，所有程序默认进 TUN；
-- 路由模式由 `config.local.json` 的 `routing.mode` 决定（默认 `full`）：
-  - **full（服务器端全量住宅，默认）**：Script.js 只让本机/局域网/保留地址直连，其余全部进 VPS；
+- 路由模式由 `config.local.json` 的 `routing.mode` 决定（默认 `split`）：
+  - **split（分流，默认）**：Claude 域名 / Anthropic IP 段 / Claude 进程固定到 Claude 组，OpenAI / Gemini / Google 系固定到 AI 组，国内站点直连；
+    VPS 端把 Claude/AI 域名以及专用浏览器隧道入口（`socks-local`）转到住宅，YouTube 与其余走 VPS 直出；住宅不可用时住宅规则**直接失败**，不回落 VPS 直出。
+  - **full（服务器端全量住宅，可选）**：Script.js 只让本机/局域网/保留地址直连，其余全部进 VPS；
     VPS 端把所有出站转到住宅；住宅不可用时**直接失败**，不回落 VPS 直出。
-  - **split（可选分流）**：Claude 域名 / Anthropic IP 段 / Claude 进程固定到 Claude 组；
-    VPS 端只把 Claude/AI 域名转到住宅，YouTube 与其余走 VPS 直出。
 - 两种模式下 Claude 组都只有 VPS 节点，没有 DIRECT、没有其它国家节点，也不会回落直连；
 - DNS 使用 fake-ip，目标域名由代理解析，减少本地 DNS 查询。
 
@@ -144,4 +144,4 @@ Get-DnsClientServerAddress -AddressFamily IPv4 |
 - kill-switch Verify = OK 或 SKIP（没装 Claude）；
 - DNS Shield 物理网卡 DNS = 198.18.0.2；
 - 专用浏览器 -CheckOnly = CHECK_OK；
-- Claude 出口 = 住宅 IP；普通出口 = 住宅 IP（`routing.mode=full`，默认）或 VPS IP（`routing.mode=split`）。
+- Claude 出口 = 住宅 IP；普通出口 = VPS IP（`routing.mode=split`，默认）或住宅 IP（`routing.mode=full`）。

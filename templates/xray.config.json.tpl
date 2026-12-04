@@ -27,7 +27,7 @@
         "security": "reality",
         "realitySettings": {
           "show": false,
-          "dest": "__VPS_SNI__:443",
+          "dest": "{{VPS_SNI}}:443",
           "xver": 0,
           "serverNames": [
             "{{VPS_SNI}}"
@@ -96,7 +96,7 @@
         "network": "tcp",
         "security": "reality",
         "realitySettings": {
-          "dest": "__VPS_SNI__:443",
+          "dest": "{{VPS_SNI}}:443",
           "xver": 0,
           "serverNames": [
             "{{VPS_SNI}}"
@@ -178,6 +178,13 @@
       {
         "type": "field",
         "inboundTag": [
+          "socks-local"
+        ],
+        "outboundTag": "residential"
+      },
+      {
+        "type": "field",
+        "inboundTag": [
           "guest-8443"
         ],
         "outboundTag": "direct"
@@ -208,6 +215,7 @@
           "full:anthropic.auth0.com",
           "full:anthropic-com.ghost.io",
           "full:challenges.cloudflare.com",
+          "domain:cloudflareinsights.com",
           "domain:hcaptcha.com",
           "domain:withpersona.com",
           "domain:sentry.io",
@@ -231,6 +239,37 @@
           "domain:browserleaks.com",
           "full:stun.l.google.com",
           "full:stun.cloudflare.com",
+          "domain:antigravity.google",
+          "full:antigravity-pa.googleapis.com",
+          "full:antigravity.googleapis.com",
+          "full:antigravity-unleash.goog",
+          "full:cloudcode-pa.googleapis.com",
+          "full:daily-cloudcode-pa.googleapis.com",
+          "full:cloudaicompanion.googleapis.com",
+          "domain:generativelanguage.googleapis.com",
+          "domain:gemini.google.com",
+          "domain:gemini.gstatic.com",
+          "full:aistudio.google.com",
+          "full:ai.studio",
+          "domain:labs.google",
+          "domain:notebooklm.google.com",
+          "domain:jules.google.com",
+          "domain:deepmind.google",
+          "domain:makersuite.google.com",
+          "full:alkalicore-pa.clients6.google.com",
+          "full:alkalimakersuite-pa.clients6.google.com",
+          "full:geminiweb-pa.clients6.google.com",
+          "full:appsgenaiserver-pa.clients6.google.com",
+          "full:appsgenaiserver-pa.googleapis.com",
+          "domain:geller-pa.googleapis.com",
+          "full:proactivebackend-pa.googleapis.com",
+          "full:robinfrontend-pa.googleapis.com",
+          "domain:openai.com",
+          "domain:chatgpt.com",
+          "domain:chat.com",
+          "domain:oaistatic.com",
+          "domain:oaiusercontent.com",
+          "domain:sora.com",
           "geosite:openai",
           "geosite:google-gemini",
           "geosite:google"
@@ -251,6 +290,6 @@
       }
     ]
   },
-  "__ROUTING_NOTICE__": "routing.mode={{ROUTING_MODE}} 由 scripts/Render-All.ps1 按 config.local.json 的 routing.mode 生成：full = 服务器端全量住宅（除 blocked / 访客入口外，所有出站都走 residential）；split = 可选分流（只有 Claude/AI/Google 走 residential，YouTube 与其余走 direct，由 VPS 直出）。最后一条 network=tcp,udp 规则是显式兜底，改模式请改 config.local.json 后重新 Render，不要手改本文件。",
+  "__ROUTING_NOTICE__": "routing.mode={{ROUTING_MODE}} 由 scripts/Render-All.ps1 按 config.local.json 的 routing.mode 生成：split（默认）= 分流（Claude/AI/Google 及 socks-local 专用浏览器入口走 residential，YouTube 与其余走 direct 由 VPS 直出）；full（可选）= 服务器端全量住宅（除 blocked / 访客入口外，所有出站都走 residential）。最后一条 network=tcp,udp 规则是显式兜底，改模式请改 config.local.json 后重新 Render，不要手改本文件。",
   "__SECURITY_NOTICE__": "DO NOT MODIFY: Claude-domain traffic MUST exit via the 'residential' outbound; if it is unreachable the request must FAIL. Never add balancers/fallbackTag or any rule that makes these domains fall through to 'direct' (VPS IP). See /usr/local/etc/xray/README-DO-NOT-EDIT.md"
 }

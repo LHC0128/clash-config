@@ -1,8 +1,8 @@
 # 部署 VPS（Xray / VLESS+REALITY）
 
-> 目标：让 VPS 监听 443（VLESS+REALITY）和 127.0.0.1:1080（socks 供 SSH 隧道/本机测试），
-> 并把出站转发到你的住宅代理：默认 `routing.mode=full` 是**全量**（所有出站都走住宅），
-> `split` 才是只把 Claude/AI 域名转到住宅、其余直出。
+> 目标：让 VPS 监听 443（VLESS+REALITY）和 127.0.0.1:1080（`socks-local`，供 SSH 隧道/专用浏览器单出口走住宅），
+> 默认 `routing.mode=split` 把 Claude/AI/Google 域名与 `socks-local` 转发到你的住宅代理、YouTube 与其余直出；
+> 可选 `routing.mode=full` 把所有出站都转给住宅代理。
 > 所有命令里的 HOST 都换成你的 VPS；不要把真实 IP 提交回仓库。
 
 ## 最快路径（脚本版，推荐）
@@ -180,8 +180,8 @@ curl -sS --socks5-hostname 127.0.0.1:1080 https://claude.ai/cdn-cgi/trace
 curl -sS --socks5-hostname 127.0.0.1:1080 https://api.ipify.org
 ~~~
 
-应返回**住宅出口 IP**（`routing.mode=full`，默认，全量住宅）；只有 `split` 模式才返回 VPS 的公网 IP。
-两处不一致说明部署的配置和 `build/summary.txt` 里的 Routing 行对不上，重新 Render + 部署。
+应返回**住宅出口 IP**（`socks-local` 供专用浏览器隧道使用，在 `split` 和 `full` 模式下均强制单出口走住宅，防止 Cloudflare beacon 等第三方请求泄露机房 IP）。
+若想验证 443 主入口在 `split` 模式下的分流效果（Claude 走住宅、普通流量走 VPS IP），装好客户端后用 `verify-new-machine.ps1` 验证。
 
 ## 8. 从 Windows 预验证（客户端装之前）
 
@@ -198,7 +198,7 @@ curl.exe -sS --proxy socks5h://127.0.0.1:1081 https://claude.ai/cdn-cgi/trace
 curl.exe -sS --proxy socks5h://127.0.0.1:1081 https://api.ipify.org
 ~~~
 
-第一条是住宅 IP；第二条在 `full`（默认）下也应是同一个住宅 IP，`split` 下才是 VPS IP。通过后再装客户端。
+两条都应返回住宅 IP（`socks-local` 隧道强制单出口走住宅）。通过后再装客户端。
 
 ## 9. 访客入口（可选）
 

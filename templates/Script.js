@@ -3,16 +3,16 @@
 //
 // 放在「全局扩展脚本」里：订阅更新/切换 profile 都不会覆盖，且对所有 profile 生效。
 //
-// 路由模式（config.local.json 的 routing.mode，由 Render-All.ps1 注入；默认 full）：
-//   full  = 服务器端全量住宅：客户端只把本机/局域网/保留地址直连，其余全部交给 VPS；
-//           服务端再把所有出站转给住宅代理 —— 出口 IP 恒为静态住宅 IP。
-//   split = 可选分流：Claude 系 → Claude 组（住宅），OpenAI/Gemini/Google 系 → AI 组（住宅），
+// 路由模式（config.local.json 的 routing.mode，由 Render-All.ps1 注入；默认 split）：
+//   split = 分流（默认）：Claude 系 → Claude 组（住宅），OpenAI/Gemini/Google 系 → AI 组（住宅），
 //           国内站点直连，YouTube 与其余流量由 VPS 直出。
+//   full  = 可选服务器端全量住宅：客户端只把本机/局域网/保留地址直连，其余全部交给 VPS；
+//           服务端再把所有出站转给住宅代理 —— 出口 IP 恒为静态住宅 IP。
 //
 // 职责（按用户要求）：
 //   1) 入口组 {{ENTRY_GROUP}}：手动在 TCP(VLESS) / UDP(Hysteria2) 之间切换；成员全是服务器节点、无 DIRECT
 //   2) 策略组 Claude / AI：只引用 {{ENTRY_GROUP}}（无 DIRECT、无自动测速/故障转移）；full 模式下不参与选路
-//   3) 规则：full → 只有本机/局域网直连，其余 MATCH,PROXY；split → Claude 域名分流 + 国内直连
+//   3) 规则：split → Claude/AI 域名分流 + 国内直连 + MATCH,PROXY；full → 仅本机/局域网直连，其余 MATCH,PROXY
 //   4) DNS：fake-ip 由客户端接管；走代理的域名用 DoH 经代理组发出（split=Claude 组，full=PROXY 组）；
 //      直连流量用国内 DoH（direct-nameserver）；局域网名交给系统 DNS
 //   5) sniffer：嗅探 TLS/HTTP/QUIC 并用真实域名覆盖目标，交给服务端解析
@@ -27,13 +27,13 @@ function main(config, profileName) {
   // #8（可选，默认关）：把 Claude 块里 3 条 DOMAIN-KEYWORD 收紧成精确 DOMAIN-SUFFIX。
   // false = 与参考配置逐条一致（当前）；true = 少误伤，但规则不再逐字等于参考。
   var TIGHTEN_MONITOR_KEYWORDS = false;
-  // 路由模式：full = 服务器端全量住宅（默认）；split = 可选分流。由 Render-All.ps1 按 routing.mode 注入。
+  // 路由模式：split = 分流（默认）；full = 可选服务器端全量住宅。由 Render-All.ps1 按 routing.mode 注入。
   var ROUTING_MODE = "{{ROUTING_MODE}}";
   var CLAUDE_GROUP = "{{CLAUDE_GROUP}}";
   var AI_GROUP = "{{AI_GROUP}}";
   var PROXY_GROUP = "{{PROXY_GROUP}}";
   // DNS 走哪一组解析：split 用 Claude 组，full 用 PROXY 组（两条路的出口都是住宅 IP）
-  var DNS_GROUP = (ROUTING_MODE === "split") ? CLAUDE_GROUP : PROXY_GROUP;
+  var DNS_GROUP = (ROUTING_MODE === "full") ? PROXY_GROUP : CLAUDE_GROUP;
   var NODE = "{{NODE_NAME}}";
   var ENTRY_GROUP = "{{ENTRY_GROUP}}";
   var ENTRY_MEMBERS = [{{ENTRY_MEMBERS}}];
@@ -147,13 +147,57 @@ function main(config, profileName) {
 
     // ================================================================
     // 0b) ChatGPT / Gemini / Google 系 → 策略组 AI（服务端判定走住宅）
+    //     - 与 Claude 同法：先用显式域名把关键面钉死，再用 GEOSITE 兜底，
+    //       最后加进程兜底；库换版本/裁剪条目不改变这些域名的去向
     //     - Google 搜索/账号/静态资源一并走住宅，保证登录会话出口一致
     //     - YouTube / googlevideo 由服务端例外走 VPS 直出，避免视频消耗住宅流量
+    //     - 不做 IP/ASN 兜底：Google AS15169 含 YouTube 段、OpenAI 在 Cloudflare
+    //       共用段（AS13335），按 IP/ASN 会把视频与无关流量一起拽进住宅
     //     - Claude 策略组与其规则完全不动
     // ================================================================
+    // --- Antigravity（Google 反重力 IDE）---
+    "DOMAIN-SUFFIX,antigravity.google," + AI_GROUP,
+    "DOMAIN,antigravity-pa.googleapis.com," + AI_GROUP,
+    "DOMAIN,antigravity.googleapis.com," + AI_GROUP,
+    "DOMAIN,antigravity-unleash.goog," + AI_GROUP,
+    // --- Gemini / Code Assist 后端 ---
+    "DOMAIN,cloudcode-pa.googleapis.com," + AI_GROUP,
+    "DOMAIN,daily-cloudcode-pa.googleapis.com," + AI_GROUP,
+    "DOMAIN,cloudaicompanion.googleapis.com," + AI_GROUP,
+    "DOMAIN-SUFFIX,generativelanguage.googleapis.com," + AI_GROUP,
+    "DOMAIN-SUFFIX,gemini.google.com," + AI_GROUP,
+    "DOMAIN-SUFFIX,gemini.gstatic.com," + AI_GROUP,
+    "DOMAIN,aistudio.google.com," + AI_GROUP,
+    "DOMAIN,ai.studio," + AI_GROUP,
+    "DOMAIN-SUFFIX,labs.google," + AI_GROUP,
+    "DOMAIN-SUFFIX,notebooklm.google.com," + AI_GROUP,
+    "DOMAIN-SUFFIX,jules.google.com," + AI_GROUP,
+    "DOMAIN-SUFFIX,deepmind.google," + AI_GROUP,
+    "DOMAIN-SUFFIX,makersuite.google.com," + AI_GROUP,
+    "DOMAIN,alkalicore-pa.clients6.google.com," + AI_GROUP,
+    "DOMAIN,alkalimakersuite-pa.clients6.google.com," + AI_GROUP,
+    "DOMAIN,geminiweb-pa.clients6.google.com," + AI_GROUP,
+    "DOMAIN,appsgenaiserver-pa.clients6.google.com," + AI_GROUP,
+    "DOMAIN,appsgenaiserver-pa.googleapis.com," + AI_GROUP,
+    "DOMAIN-SUFFIX,geller-pa.googleapis.com," + AI_GROUP,
+    "DOMAIN,proactivebackend-pa.googleapis.com," + AI_GROUP,
+    "DOMAIN,robinfrontend-pa.googleapis.com," + AI_GROUP,
+    // --- OpenAI / ChatGPT ---
+    "DOMAIN-SUFFIX,openai.com," + AI_GROUP,
+    "DOMAIN-SUFFIX,chatgpt.com," + AI_GROUP,
+    "DOMAIN-SUFFIX,chat.com," + AI_GROUP,
+    "DOMAIN-SUFFIX,oaistatic.com," + AI_GROUP,
+    "DOMAIN-SUFFIX,oaiusercontent.com," + AI_GROUP,
+    "DOMAIN-SUFFIX,sora.com," + AI_GROUP,
+    // --- 分类库兜底（显式列表未覆盖的 Google/OpenAI 域名）---
     "GEOSITE,openai," + AI_GROUP,
     "GEOSITE,google-gemini," + AI_GROUP,
     "GEOSITE,google," + AI_GROUP,
+    // --- 进程兜底（应用只连 IP / 无 SNI 时）---
+    "PROCESS-NAME-REGEX,(?i)^antigravity([.]exe)?$," + AI_GROUP,
+    "PROCESS-NAME-REGEX,(?i)^antigravity helper(.*)?$," + AI_GROUP,
+    "PROCESS-NAME-REGEX,(?i)^chatgpt([.]exe)?$," + AI_GROUP,
+    "PROCESS-NAME-REGEX,(?i)^chatgpt helper(.*)?$," + AI_GROUP,
 
     // 2.2 常用国内应用：直连（含 UDP 不经节点），放在 Claude 规则之后、其他规则之前
     // 说明（#7）：微信/腾讯/字节/B站/知网/Springer/IEEE 等 57 条 DOMAIN-SUFFIX 已删除，
@@ -211,8 +255,8 @@ function main(config, profileName) {
     "GEOIP,CN,DIRECT"
   ];
 
-  // routing.mode = full（默认，服务器端全量住宅）→ FULL_RULES；split（可选分流）→ SPLIT_RULES
-  var prepend = (ROUTING_MODE === "split") ? SPLIT_RULES : FULL_RULES;
+  // routing.mode = split（默认，分流）→ SPLIT_RULES；full（可选，服务器端全量住宅）→ FULL_RULES
+  var prepend = (ROUTING_MODE === "full") ? FULL_RULES : SPLIT_RULES;
 
   if (TIGHTEN_MONITOR_KEYWORDS) {
     var kwFrom = [

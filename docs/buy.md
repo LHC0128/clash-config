@@ -7,7 +7,7 @@
 | 要买什么 | 链接 | 邀请码 |
 |---|---|---|
 | VPS（跑 Xray） | <https://my.racknerd.com/aff.php?aff=22764> | `aff=22764` |
-| 静态住宅 IP（全量出口用） | <https://share.cliproxy.com/share/5qkahbobx> | `5qkahbobx` |
+| 静态住宅 IP（给 Claude/AI 用） | <https://share.cliproxy.com/share/5qkahbobx> | `5qkahbobx` |
 
 ---
 

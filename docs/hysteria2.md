@@ -2,7 +2,7 @@
 
 > 本模板**默认同时生成两个入口**：Xray（VLESS+REALITY / TCP 443）和 Hysteria2（QUIC / UDP 443 + UDP 8443）。
 > 客户端用 `ENTRY` 组在两者之间手动切换；不想要就 `hy2.enabled=false`（或 `Init-Config -NoHy2`）。
-> 两个入口最终都走**同一套 Xray 路由**：默认 `full` 全量住宅；`split` 才是 Claude → 住宅、其余 → VPS 直出。两种模式下两个入口的出口都一致。
+> 两个入口最终都走**同一套 Xray 路由**：默认 `split`（Claude/AI → 住宅，其余 → VPS 直出）；可选 `full` 全量住宅。两种模式下两个入口的出口都一致。
 
 ## 1. 为什么需要它
 
@@ -21,8 +21,8 @@ Clash / OneXray
                                      Xray `hy2-bridge` 入站（仅本机，带嗅探）
                                                       ▼
                                      与 TCP 入口相同的 routing
-                                     full（默认）全部 → 住宅 198.51.100.20；
-                                     split 时 Claude → 住宅、其余 → VPS 直出；UDP → 拦截
+                                     split（默认）Claude/AI → 住宅 198.51.100.20，其余 → VPS 直出；
+                                     full（可选）全部 → 住宅；UDP → 拦截
 ~~~
 
 - Xray 侧只多一个 **loopback 入站 `hy2-bridge`**（`127.0.0.1:10080`，外部不可达；TLS/HTTP 嗅探把 IP 目标还原成域名）。
