@@ -15,7 +15,7 @@
 ## 1. Claude kill-switch
 
 脚本：windows/scripts/claude-killswitch.ps1
-计划任务：Claude-KillSwitch-Repair（当前用户，Highest，登录 + 每 2 分钟（轻量指纹缓存，每 30 分钟全量校验）+ MSIX/AppX 部署完成事件触发（EventID 400/854））
+计划任务：Claude-KillSwitch-Repair（SYSTEM，Highest，登录 + 每 2 分钟（轻量指纹缓存，每 30 分钟全量校验）+ MSIX/AppX 部署完成事件触发（EventID 400/854））
 
 做法：
 
@@ -24,7 +24,7 @@
   - Allow：只允许从 TUN 网卡（默认 Meta）出站；
   - Block：在每一块物理网卡上阻断；
 - 额外在每块物理网卡上按 Anthropic 专属 IP 段（`160.79.104.0/21`、`2607:6bc0::/32`）建 `Program=Any` 出站 Block 规则作为 0 秒路径无关兜底；即使本机未发现 Claude 二进制文件，仍会维护该 IP 段规则（仅 IP 段模式下 `Verify` 返回 `OK`）；
-- 计划任务用**当前用户**运行，因为 `Get-AppxPackage` 在部分环境需要当前用户上下文（脚本内部也兼容 `-AllUsers` 扫描）。
+- 计划任务以 **SYSTEM（Session 0）** 后台静默运行，避免 2 分钟轮询在交互桌面闪出控制台窗口；脚本内部通过 `Get-AppxPackage -AllUsers`、`WindowsApps\Claude_*`、`C:\Users\*` 与运行进程扫描兼容 SYSTEM 上下文。
 
 验证：
 

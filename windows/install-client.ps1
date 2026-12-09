@@ -171,15 +171,14 @@ function Reg-Task($Name, $Script, $Arguments, [int]$RepeatMinutes, [string]$RunA
     if ($RunAs -eq 'SYSTEM') {
         $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
     } else {
-        # kill-switch 要读取当前用户的 Appx 安装路径，不能以 SYSTEM 运行
         $principal = New-ScheduledTaskPrincipal -UserId $RunAs -LogonType Interactive -RunLevel Highest
     }
     Register-ScheduledTask -TaskName $Name -Action $action -Trigger $triggers -Settings $settings -Principal $principal -Force | Out-Null
     Log ('计划任务已注册：' + $Name + '（运行身份：' + $RunAs + '）')
 }
-$me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+# claude-killswitch.ps1 已内置 -AllUsers + C:\Users\* + 运行进程扫描，可用 SYSTEM 在 Session 0 静默运行，避免 2 分钟轮询在桌面闪出控制台窗口
 Reg-Task 'Clash-TunDnsShield' (Join-Path $Tools 'tun-dns-shield.ps1') '-Action Apply' 1
-Reg-Task 'Claude-KillSwitch-Repair' (Join-Path $Tools 'claude-killswitch.ps1') '-Action Repair' 2 $me -WithAppxEventTrigger
+Reg-Task 'Claude-KillSwitch-Repair' (Join-Path $Tools 'claude-killswitch.ps1') '-Action Repair' 2 'SYSTEM' -WithAppxEventTrigger
 try { & (Join-Path $Tools 'tun-dns-shield.ps1') -Action Apply | Out-Host } catch { Log ('DNS shield 跳过: ' + $_.Exception.Message) }
 
 # ---- 7) 启动 --------------------------------------------------------------
