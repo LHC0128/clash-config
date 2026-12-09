@@ -31,6 +31,7 @@
 - 默认的 SSH 隧道模式：浏览器不经过 Clash，直接走 VPS 的 Xray `socks-local`（强制全量住宅单出口；没有 SSH 条件可回退 Clash 模式）
 - **默认生成 iPad / 手机接入包**：443 加独立 UUID（`email: ipad`），生成 `build/client/ipad-link.txt` + `ipad-qr.png`，OneXray 扫码即用（见 [docs/onexray.md](docs/onexray.md)）
 - **默认生成 Hysteria2（QUIC/UDP）第二入口**：UDP 443（备 8443），客户端 `ENTRY` 组一键切换；证书自动用 Let's Encrypt（sslip.io），移动网络/丢包时用（见 [docs/hysteria2.md](docs/hysteria2.md)）
+- **可选 WireGuard 手机/iPad 备用入口**：VPS 旁路 `sing-box-wg`（UDP 51820）接入 Xray 同一套分流，系统原生 WireGuard 客户端导入即用（见 [docs/wireguard.md](docs/wireguard.md)）
 
 ~~~
 你的 Windows ──TUN──► 你的 VPS（Xray / VLESS+REALITY + Hysteria2）
@@ -247,6 +248,8 @@ windows/install-client.ps1 会：
 | templates\ | profile、Script.js、Xray 配置、DNS 模板 |
 | docs\buy.md | 买 VPS / 静态住宅 IP（含邀请码）与要记录的字段 |
 | docs\onexray.md | 手机 / iPad + OneXray 扫码教程、路由/验证/防封/吊销 |
+| docs\hysteria2.md | Hysteria2（QUIC/UDP）第二入口说明与手动部署 |
+| docs\wireguard.md | WireGuard 手机/iPad 系统原生客户端备用入口模板与部署指南 |
 | docs\vps.md | 服务端部署步骤 |
 | docs\protection.md | 断线保护原理、验证、边界 |
 | docs\runtime-verification.md | 运行时配置核对标准（参考配置一/二 + 6 项验收） |

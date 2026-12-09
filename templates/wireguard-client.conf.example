@@ -1,0 +1,12 @@
+[Interface]
+PrivateKey = REPLACE_CLIENT_PRIVATE_KEY
+Address = 10.77.0.2/32
+DNS = 8.8.8.8
+MTU = 1280
+
+[Peer]
+PublicKey = REPLACE_SERVER_PUBLIC_KEY
+PresharedKey = REPLACE_PRESHARED_KEY
+Endpoint = 203.0.113.10:51820
+AllowedIPs = 0.0.0.0/0, ::/0
+PersistentKeepalive = 25

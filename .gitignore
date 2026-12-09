@@ -2,6 +2,9 @@
 config.local.json
 ipad-link.txt
 ipad-qr.png
+phone.conf
+wg-*.conf
+*-qr.png
 discovery.json
 config.test.json
 *.local.json
