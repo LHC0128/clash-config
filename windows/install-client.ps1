@@ -151,22 +151,35 @@ $ks = Join-Path $Tools 'claude-killswitch.ps1'
 if ($LASTEXITCODE -ne 0) { Log ('kill-switch 返回 ' + $LASTEXITCODE + '（无 Claude 时会 SKIP；有 Claude 时看上面的 RESULT）') }
 
 # ---- 6) 计划任务 ----------------------------------------------------------
-function Reg-Task($Name, $Script, $Arguments, [int]$RepeatMinutes, [string]$RunAs = 'SYSTEM') {
+function Reg-Task($Name, $Script, $Arguments, [int]$RepeatMinutes, [string]$RunAs = 'SYSTEM', [switch]$WithAppxEventTrigger) {
     $action = New-ScheduledTaskAction -Execute $PS -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $Script + '" ' + $Arguments)
     $t1 = New-ScheduledTaskTrigger -AtLogOn
     $t2 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $RepeatMinutes)
+    $triggers = @($t1, $t2)
+    if ($WithAppxEventTrigger) {
+        try {
+            $cimCls = Get-CimClass -ClassName MSFT_TaskEventTrigger -Namespace Root/Microsoft/Windows/TaskScheduler -ErrorAction Stop
+            $evTrig = New-CimInstance -CimClass $cimCls -ClientOnly
+            $evTrig.Subscription = '<QueryList><Query Id="0" Path="Microsoft-Windows-AppXDeploymentServer/Operational"><Select Path="Microsoft-Windows-AppXDeploymentServer/Operational">*[System[(EventID=400 or EventID=854)]]</Select></Query></QueryList>'
+            $evTrig.Enabled = $true
+            $triggers += $evTrig
+        } catch {
+            Log ('警告：未能附加 AppX 事件触发器（保留定时兜底）：' + $_.Exception.Message)
+        }
+    }
+    $settings = New-ScheduledTaskSettingsSet -MultipleInstances Queue -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
     if ($RunAs -eq 'SYSTEM') {
         $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
     } else {
         # kill-switch 要读取当前用户的 Appx 安装路径，不能以 SYSTEM 运行
         $principal = New-ScheduledTaskPrincipal -UserId $RunAs -LogonType Interactive -RunLevel Highest
     }
-    Register-ScheduledTask -TaskName $Name -Action $action -Trigger @($t1, $t2) -Principal $principal -Force | Out-Null
+    Register-ScheduledTask -TaskName $Name -Action $action -Trigger $triggers -Settings $settings -Principal $principal -Force | Out-Null
     Log ('计划任务已注册：' + $Name + '（运行身份：' + $RunAs + '）')
 }
 $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 Reg-Task 'Clash-TunDnsShield' (Join-Path $Tools 'tun-dns-shield.ps1') '-Action Apply' 1
-Reg-Task 'Claude-KillSwitch-Repair' (Join-Path $Tools 'claude-killswitch.ps1') '-Action Repair' 60 $me
+Reg-Task 'Claude-KillSwitch-Repair' (Join-Path $Tools 'claude-killswitch.ps1') '-Action Repair' 2 $me -WithAppxEventTrigger
 try { & (Join-Path $Tools 'tun-dns-shield.ps1') -Action Apply | Out-Host } catch { Log ('DNS shield 跳过: ' + $_.Exception.Message) }
 
 # ---- 7) 启动 --------------------------------------------------------------

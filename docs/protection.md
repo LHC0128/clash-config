@@ -15,16 +15,16 @@
 ## 1. Claude kill-switch
 
 脚本：windows/scripts/claude-killswitch.ps1
-计划任务：Claude-KillSwitch-Repair（当前用户，Highest，登录 + 每 60 分钟）
+计划任务：Claude-KillSwitch-Repair（当前用户，Highest，登录 + 每 2 分钟（轻量指纹缓存，每 30 分钟全量校验）+ MSIX/AppX 部署完成事件触发（EventID 400/854））
 
 做法：
 
-- 找出 Claude 桌面版（Appx 或 Program Files）和原生 claude.exe；
+- 找出 Claude 桌面版（Appx 或独立安装目录）、原生 claude.exe 以及正在运行的 Claude 相关进程路径；
 - 为每个程序建两类出站规则：
   - Allow：只允许从 TUN 网卡（默认 Meta）出站；
   - Block：在每一块物理网卡上阻断；
-- 没有 Claude 时返回 SKIP，不建规则；
-- 计划任务用**当前用户**运行，因为 SYSTEM 读不到用户的 Appx 安装路径。
+- 额外在每块物理网卡上按 Anthropic 专属 IP 段（`160.79.104.0/21`、`2607:6bc0::/32`）建 `Program=Any` 出站 Block 规则作为 0 秒路径无关兜底；即使本机未发现 Claude 二进制文件，仍会维护该 IP 段规则（仅 IP 段模式下 `Verify` 返回 `OK`）；
+- 计划任务用**当前用户**运行，因为 `Get-AppxPackage` 在部分环境需要当前用户上下文（脚本内部也兼容 `-AllUsers` 扫描）。
 
 验证：
 
@@ -34,13 +34,13 @@ Get-NetFirewallRule -Group 'Claude-KillSwitch-Allow','Claude-KillSwitch-Block' |
 powershell -ExecutionPolicy Bypass -File .\windows\scripts\claude-killswitch.ps1 -Action Verify
 ~~~
 
-预期：RESULT: OK，规则数量 = 程序数 ×（1 个 Allow + 物理网卡数 个 Block）。
+预期：RESULT: OK，规则数量 = 程序数 × (1 个 Allow + 物理网卡数 个 Block) + 物理网卡数 × 2 条 Anthropic IP 段 Block。
 
 边界：
 
-- 只覆盖 Claude 桌面版和原生 claude.exe；npm/node 版 Claude Code 不覆盖（node.exe 是共享进程，不能整类阻断）。
+- 只覆盖 Claude 桌面版和原生 claude.exe；npm/node 版 Claude Code 仅在连接 Anthropic 专属 IP 段时受物理网卡阻断保护，不阻断 `node.exe`（防止误伤其它 Node 程序）。
 - 管理员可以改防火墙；这不是内核级保护。
-- 如果 Claude 升级后安装路径变了，跑一次 -Action Apply 重建规则。
+- 若更新后安装路径变化，会由 AppX 部署事件或 2 分钟轮询自动补齐（也可手动跑一次 `-Action Apply`）。
 
 ## 2. TUN 与客户端规则
 
@@ -93,7 +93,7 @@ powershell -ExecutionPolicy Bypass -File .\windows\scripts\claude-killswitch.ps1
 计划任务：Clash-TunDnsShield（SYSTEM，登录 + 每 1 分钟）
 
 - TUN Up 且 198.18.0.2 DNS 可应答时，把每块物理网卡的 DNS 改成 198.18.0.2；
-- TUN 消失或 DNS 不应答时，恢复 DHCP，避免客户端崩溃留下僵尸网卡把整机 DNS 弄坏；
+- TUN 消失或 DNS 不应答时，在把物理网卡 DNS 恢复为 DHCP **之前**先同步触发一次 `claude-killswitch.ps1 -Action Repair`，确保最新路径的阻断规则落地后再恢复 DHCP，避免客户端崩溃留下僵尸网卡或旧规则窗口；
 - Registry 策略关掉 Edge 的内置 DNS 客户端 / DoH，减少浏览器绕过系统 DNS。
 
 验证：

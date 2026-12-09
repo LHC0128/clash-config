@@ -18,7 +18,8 @@
 param(
     [ValidateSet('Apply', 'Verify', 'Repair', 'Status', 'Remove')]
     [string]$Action = 'Verify',
-    [switch]$IncludeStandIn
+    [switch]$IncludeStandIn,
+    [switch]$ForceFull
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,8 +29,10 @@ $AllowGroup  = 'Claude-KillSwitch-Allow'
 $BlockGroup  = 'Claude-KillSwitch-Block'
 $StandGroup  = 'Claude-KillSwitch-StandIn'
 $ManagedGroups = @($AllowGroup, $BlockGroup, $StandGroup)
+$AnthropicRanges = @('160.79.104.0/21', '2607:6bc0::/32')
 $LogDir = Join-Path $env:ProgramData 'ClaudeKillSwitch'
 $LogFile = Join-Path $LogDir 'killswitch.log'
+$StateFile = Join-Path $LogDir 'state.json'
 
 function Write-KsLog([string]$msg) {
     try {
@@ -131,6 +134,23 @@ function Get-KillSwitchPrograms {
         }
     }
 
+    # 4) Running Claude processes (safety net if Anthropic changes install dirs)
+    $sharedRuntimes = @('node.exe', 'powershell.exe', 'pwsh.exe', 'cmd.exe')
+    foreach ($proc in @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.ProcessName -match '(?i)^(claude|claude-code|claudecode|claude_desktop|claude-desktop|cowork-svc)$'
+    })) {
+        try {
+            $procPath = $proc.Path
+            if (-not $procPath -and $proc.MainModule) { $procPath = $proc.MainModule.FileName }
+            if ($procPath -and $procPath.ToLower().EndsWith('.exe')) {
+                $leaf = [System.IO.Path]::GetFileName($procPath).ToLower()
+                if (($sharedRuntimes -notcontains $leaf) -and (Test-Path -LiteralPath $procPath)) {
+                    [void]$out.Add($procPath)
+                }
+            }
+        } catch { }
+    }
+
     return @($out | Sort-Object -Unique)
 }
 
@@ -167,12 +187,85 @@ function Get-PhysicalAliases {
 }
 
 function Get-ManagedRules {
-    $all = Get-NetFirewallRule -ErrorAction SilentlyContinue
-    return @($all | Where-Object { $ManagedGroups -contains [string]$_.Group })
+    $res = @()
+    foreach ($g in $ManagedGroups) {
+        $r = @(Get-NetFirewallRule -Group $g -ErrorAction SilentlyContinue)
+        if ($r.Count -gt 0) { $res += $r }
+    }
+    return $res
 }
 
-function Get-RuleKey([string]$action, [string]$program, [string]$alias) {
-    return ($action.ToLower() + '|' + $program.ToLower() + '|' + $alias.ToLower())
+function Normalize-RemoteAddress([string]$remote) {
+    if ([string]::IsNullOrWhiteSpace($remote)) { return 'any' }
+    $parts = @()
+    foreach ($item in ($remote -split ',')) {
+        $s = $item.Trim().ToLower()
+        if (-not $s) { continue }
+        if ($s -match '^(\d{1,3}(?:\.\d{1,3}){3})/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$') {
+            $ip = $Matches[1]
+            $mask = $Matches[2]
+            $bits = 0
+            foreach ($oct in ($mask -split '\.')) {
+                $v = [int]$oct
+                while ($v -gt 0) {
+                    $bits += ($v -band 1)
+                    $v = $v -shr 1
+                }
+            }
+            $s = $ip + '/' + $bits
+        }
+        $parts += $s
+    }
+    if ($parts.Count -eq 0) { return 'any' }
+    return (($parts | Sort-Object -Unique) -join ',')
+}
+
+function Get-RuleKey([string]$action, [string]$program, [string]$alias, [string]$remote = 'Any') {
+    if ([string]::IsNullOrWhiteSpace($program)) { $program = 'Any' }
+    $normRemote = Normalize-RemoteAddress $remote
+    return ($action.ToLower() + '|' + $program.ToLower() + '|' + $alias.ToLower() + '|' + $normRemote)
+}
+
+function Get-EnvFingerprint($programs, $phys) {
+    $progPart = ((@($programs) | Sort-Object -Unique) -join ';').ToLower()
+    $physPart = ((@($phys) | Sort-Object -Unique) -join ';').ToLower()
+    $cidrPart = ((@($AnthropicRanges) | Sort-Object -Unique) -join ';').ToLower()
+    $raw = 'v2|' + $progPart + '||' + $physPart + '||' + $cidrPart
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($raw)
+        $hash = $sha.ComputeHash($bytes)
+        return ([System.BitConverter]::ToString($hash) -replace '-', '').ToLower()
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+function Save-KsState([string]$fp) {
+    try {
+        if (-not (Test-Path -LiteralPath $LogDir)) {
+            New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
+        }
+        $payload = [ordered]@{
+            fingerprint = $fp
+            verifiedAt  = [DateTimeOffset]::UtcNow.ToString('o')
+        } | ConvertTo-Json -Compress
+        [System.IO.File]::WriteAllText($StateFile, $payload, [System.Text.UTF8Encoding]::new($false))
+    } catch { }
+}
+
+function Test-KsStateFresh([string]$fp, [int]$maxAgeMinutes = 30) {
+    try {
+        if (-not (Test-Path -LiteralPath $StateFile)) { return $false }
+        $raw = [System.IO.File]::ReadAllText($StateFile, [System.Text.Encoding]::UTF8)
+        if ([string]::IsNullOrWhiteSpace($raw)) { return $false }
+        $s = $raw | ConvertFrom-Json
+        if (-not $s -or $s.fingerprint -ne $fp -or -not $s.verifiedAt) { return $false }
+        $verified = [DateTimeOffset]::Parse([string]$s.verifiedAt)
+        return (([DateTimeOffset]::UtcNow - $verified).TotalMinutes -lt $maxAgeMinutes)
+    } catch {
+        return $false
+    }
 }
 
 function Get-DesiredRules {
@@ -181,18 +274,25 @@ function Get-DesiredRules {
     $phys = Get-PhysicalAliases
 
     foreach ($prog in $programs) {
-        $desired += [pscustomobject]@{ Action = 'Allow'; Program = $prog; Alias = $TunAlias; Group = $AllowGroup }
+        $desired += [pscustomobject]@{ Action = 'Allow'; Program = $prog; Alias = $TunAlias; Remote = 'Any'; Group = $AllowGroup }
         foreach ($al in $phys) {
-            $desired += [pscustomobject]@{ Action = 'Block'; Program = $prog; Alias = $al; Group = $BlockGroup }
+            $desired += [pscustomobject]@{ Action = 'Block'; Program = $prog; Alias = $al; Remote = 'Any'; Group = $BlockGroup }
+        }
+    }
+
+    # Path-independent zero-window safety net for Anthropic dedicated IP ranges
+    foreach ($al in $phys) {
+        foreach ($cidr in $AnthropicRanges) {
+            $desired += [pscustomobject]@{ Action = 'Block'; Program = 'Any'; Alias = $al; Remote = $cidr; Group = $BlockGroup }
         }
     }
 
     if ($IncludeStandIn) {
         $stand = Join-Path $env:SystemRoot 'System32\curl.exe'
         if (Test-Path -LiteralPath $stand) {
-            $desired += [pscustomobject]@{ Action = 'Allow'; Program = $stand; Alias = $TunAlias; Group = $StandGroup }
+            $desired += [pscustomobject]@{ Action = 'Allow'; Program = $stand; Alias = $TunAlias; Remote = 'Any'; Group = $StandGroup }
             foreach ($al in $phys) {
-                $desired += [pscustomobject]@{ Action = 'Block'; Program = $stand; Alias = $al; Group = $StandGroup }
+                $desired += [pscustomobject]@{ Action = 'Block'; Program = $stand; Alias = $al; Remote = 'Any'; Group = $StandGroup }
             }
         }
     }
@@ -201,16 +301,33 @@ function Get-DesiredRules {
 
 function Get-ExistingRuleMap {
     $map = @{}
-    foreach ($r in (Get-ManagedRules)) {
-        $prog = ''
-        try { $prog = [string]($r | Get-NetFirewallApplicationFilter).Program } catch { }
-        if (-not $prog) { $prog = 'Any' }
-        $alias = 'Any'
-        try {
-            $if = ($r | Get-NetFirewallInterfaceFilter)
-            if ($if -and $if.InterfaceAlias) { $alias = [string](@($if.InterfaceAlias)[0]) }
-        } catch { }
-        $key = Get-RuleKey ([string]$r.Action) $prog $alias
+    $rules = @(Get-ManagedRules)
+    if ($rules.Count -eq 0) { return $map }
+
+    $appMap = @{}
+    foreach ($x in @(Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue)) {
+        if ($x -and $x.InstanceID) { $appMap[[string]$x.InstanceID] = [string]$x.Program }
+    }
+    $ifMap = @{}
+    foreach ($x in @(Get-NetFirewallInterfaceFilter -ErrorAction SilentlyContinue)) {
+        if ($x -and $x.InstanceID -and $x.InterfaceAlias) {
+            $ifMap[[string]$x.InstanceID] = [string](@($x.InterfaceAlias)[0])
+        }
+    }
+    $afMap = @{}
+    foreach ($x in @(Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue)) {
+        if ($x -and $x.InstanceID -and $x.RemoteAddress) {
+            $ra = @($x.RemoteAddress | Where-Object { $_ })
+            if ($ra.Count -gt 0) { $afMap[[string]$x.InstanceID] = ($ra -join ',') }
+        }
+    }
+
+    foreach ($r in $rules) {
+        $id = [string]$r.Name
+        $prog = if ($appMap.ContainsKey($id) -and $appMap[$id]) { $appMap[$id] } else { 'Any' }
+        $alias = if ($ifMap.ContainsKey($id) -and $ifMap[$id]) { $ifMap[$id] } else { 'Any' }
+        $remote = if ($afMap.ContainsKey($id) -and $afMap[$id]) { $afMap[$id] } else { 'Any' }
+        $key = Get-RuleKey ([string]$r.Action) $prog $alias $remote
         if (-not $map.ContainsKey($key)) { $map[$key] = $r }
     }
     return $map
@@ -222,7 +339,7 @@ function Get-Drift {
     $missing = @()
     $desiredKeys = @{}
     foreach ($d in $desired) {
-        $k = Get-RuleKey $d.Action $d.Program $d.Alias
+        $k = Get-RuleKey $d.Action $d.Program $d.Alias $d.Remote
         $desiredKeys[$k] = $true
         if (-not $existing.ContainsKey($k)) { $missing += $d }
     }
@@ -252,34 +369,59 @@ function Invoke-Apply {
     $phys = Get-PhysicalAliases
 
     if ($programs.Count -eq 0) {
-        Write-KsLog 'no Claude programs detected; skip apply (keep existing rules)'
-        Write-Host '--- Claude Kill-Switch apply skipped: no Claude installation found ---'
-        return
+        Write-KsLog 'no Claude programs detected; applying Anthropic IP range rules only (preserving existing program rules)'
+        $missingTargets = @($drift.Missing | Where-Object { $_.Program -eq 'Any' })
+        $staleTargets = @()
+        foreach ($k in $drift.Existing.Keys) {
+            if ($k -like '*|any|*' -and ($drift.Stale -contains $drift.Existing[$k])) {
+                $staleTargets += $drift.Existing[$k]
+            }
+        }
+    } else {
+        $missingTargets = $drift.Missing
+        $staleTargets = $drift.Stale
+        Write-KsLog ('programs: ' + ($programs -join '; '))
     }
 
-    Write-KsLog ('programs: ' + ($programs -join '; '))
     Write-KsLog ('physical adapters: ' + ($phys -join '; '))
-    Write-KsLog ('desired=' + $drift.Desired.Count + ' missing=' + $drift.Missing.Count + ' stale=' + $drift.Stale.Count)
+    Write-KsLog ('desired=' + $drift.Desired.Count + ' missing=' + $missingTargets.Count + ' stale=' + $staleTargets.Count)
 
-    foreach ($d in $drift.Missing) {
-        $leaf = [System.IO.Path]::GetFileName($d.Program)
-        $aliasTag = $d.Alias
-        $name = 'KS-' + $d.Action + '-' + $leaf + '-' + $aliasTag
+    foreach ($d in $missingTargets) {
+        if ($d.Program -eq 'Any') {
+            $name = 'KS-' + $d.Action + '-AnthropicIP-' + ($d.Remote -replace '[:/]', '_') + '-' + $d.Alias
+        } else {
+            $leaf = [System.IO.Path]::GetFileName($d.Program)
+            $name = 'KS-' + $d.Action + '-' + $leaf + '-' + $d.Alias
+        }
+        $params = @{
+            DisplayName    = $name
+            Group          = $d.Group
+            Direction      = 'Outbound'
+            Action         = $d.Action
+            InterfaceAlias = $d.Alias
+            Profile        = 'Any'
+            Enabled        = 'True'
+            ErrorAction    = 'Stop'
+        }
+        if ($d.Program -ne 'Any') { $params['Program'] = $d.Program }
+        if ($d.Remote -ne 'Any') { $params['RemoteAddress'] = $d.Remote }
         try {
-            New-NetFirewallRule -DisplayName $name -Group $d.Group -Direction Outbound `
-                -Action $d.Action -Program $d.Program -InterfaceAlias $d.Alias `
-                -Profile Any -Enabled True -ErrorAction Stop | Out-Null
+            New-NetFirewallRule @params | Out-Null
         } catch {
             Write-KsLog ('create failed ' + $name + ' : ' + $_.Exception.Message)
         }
     }
 
-    if ($drift.Stale.Count -gt 0) { Remove-Rules $drift.Stale }
+    if ($staleTargets.Count -gt 0) { Remove-Rules $staleTargets }
     foreach ($r in $drift.Disabled) {
         try { Set-NetFirewallRule -Name $r.Name -Enabled True -ErrorAction Stop } catch { }
     }
 
     $after = Get-Drift
+    $clean = ($after.Missing.Count -eq 0 -and $after.Disabled.Count -eq 0 -and $phys.Count -gt 0 -and ($programs.Count -eq 0 -or $after.Stale.Count -eq 0))
+    if ($clean -and -not $IncludeStandIn) {
+        Save-KsState (Get-EnvFingerprint $programs $phys)
+    }
     Write-KsLog ('after: missing=' + $after.Missing.Count + ' stale=' + $after.Stale.Count)
     return $after
 }
@@ -290,12 +432,21 @@ function Invoke-Verify {
     $phys = Get-PhysicalAliases
 
     if ($programs.Count -eq 0) {
+        $rangeMissing = @($drift.Missing | Where-Object { $_.Program -eq 'Any' })
+        $ok = ($rangeMissing.Count -eq 0 -and $drift.Disabled.Count -eq 0 -and $phys.Count -gt 0)
         Write-Host '--- Claude Kill-Switch status ---'
-        Write-Host 'programs          : 0 (no Claude installation found)'
+        Write-Host 'programs          : 0 (no Claude installation found; ranges-only)'
         Write-Host ('physical adapters : ' + ($phys -join ', '))
         Write-Host ('tun adapter       : ' + $TunAlias + ' (present=' + [bool](Get-NetAdapter -Name $TunAlias -ErrorAction SilentlyContinue) + ')')
-        Write-Host 'RESULT            : SKIP'
-        Write-KsLog 'verify result=SKIP (no programs)'
+        Write-Host ('anthropic ranges  : ' + ($AnthropicRanges -join ', '))
+        Write-Host ('missing (ranges)  : ' + $rangeMissing.Count)
+        Write-Host ('disabled          : ' + $drift.Disabled.Count)
+        Write-Host ('RESULT            : ' + $(if ($ok) { 'OK' } else { 'DRIFT' }))
+        Write-KsLog ('verify result=' + $(if ($ok) { 'OK' } else { 'DRIFT' }) + ' (ranges-only) missing=' + $rangeMissing.Count)
+        if ($ok -and -not $IncludeStandIn) {
+            Save-KsState (Get-EnvFingerprint $programs $phys)
+        }
+        if (-not $ok) { exit 1 }
         exit 0
     }
 
@@ -306,6 +457,7 @@ function Invoke-Verify {
     foreach ($p in $programs) { Write-Host ('  ' + $p) }
     Write-Host ('physical adapters : ' + ($phys -join ', '))
     Write-Host ('tun adapter       : ' + $TunAlias + ' (present=' + [bool](Get-NetAdapter -Name $TunAlias -ErrorAction SilentlyContinue) + ')')
+    Write-Host ('anthropic ranges  : ' + ($AnthropicRanges -join ', '))
     Write-Host ('desired rules     : ' + $drift.Desired.Count)
     Write-Host ('missing           : ' + $drift.Missing.Count)
     Write-Host ('stale             : ' + $drift.Stale.Count)
@@ -314,12 +466,16 @@ function Invoke-Verify {
     Write-Host ('claude code       : ' + (Get-ClaudeCodeNote))
     Write-Host ('RESULT            : ' + $(if ($ok) { 'OK' } else { 'DRIFT' }))
     Write-KsLog ('verify result=' + $(if ($ok) { 'OK' } else { 'DRIFT' }) + ' missing=' + $drift.Missing.Count + ' stale=' + $drift.Stale.Count)
+    if ($ok -and -not $IncludeStandIn) {
+        Save-KsState (Get-EnvFingerprint $programs $phys)
+    }
     if (-not $ok) { exit 1 }
 }
 
 function Invoke-Remove {
     $rules = Get-ManagedRules
     Remove-Rules $rules
+    Remove-Item -LiteralPath $StateFile -Force -ErrorAction SilentlyContinue
     Write-KsLog ('removed ' + @($rules).Count + ' rules')
     Write-Host ('removed ' + @($rules).Count + ' rules')
 }
@@ -327,8 +483,25 @@ function Invoke-Remove {
 switch ($Action) {
     'Apply'  { Invoke-Apply | Out-Null; Invoke-Verify }
     'Repair' {
+        if (-not $ForceFull -and -not $IncludeStandIn) {
+            $programsFast = Get-KillSwitchPrograms
+            $physFast = Get-PhysicalAliases
+            $fpFast = Get-EnvFingerprint $programsFast $physFast
+            if (Test-KsStateFresh $fpFast 30) {
+                Write-Host 'RESULT            : OK (fast-cache)'
+                exit 0
+            }
+            Write-KsLog 'fingerprint changed or periodic full check due -> verifying'
+        }
         $drift = Get-Drift
-        if ($drift.Missing.Count -gt 0 -or $drift.Stale.Count -gt 0 -or $drift.Disabled.Count -gt 0) {
+        $programs = Get-KillSwitchPrograms
+        if ($programs.Count -eq 0) {
+            $rangeMissing = @($drift.Missing | Where-Object { $_.Program -eq 'Any' })
+            $needsRepair = ($rangeMissing.Count -gt 0 -or $drift.Disabled.Count -gt 0)
+        } else {
+            $needsRepair = ($drift.Missing.Count -gt 0 -or $drift.Stale.Count -gt 0 -or $drift.Disabled.Count -gt 0)
+        }
+        if ($needsRepair) {
             Write-KsLog 'drift detected -> repairing'
             Invoke-Apply | Out-Null
         } else {

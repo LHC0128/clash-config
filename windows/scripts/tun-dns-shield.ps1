@@ -70,11 +70,28 @@ if ($tunUp -and $dnsAlive) {
         }
     }
 } else {
+    $needRestore = @()
     foreach ($a in $phys) {
         $d = @((Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses)
-        if ($d -contains $TunDns) {
+        if ($d -contains $TunDns) { $needRestore += $a }
+    }
+    if ($needRestore.Count -gt 0) {
+        $ksScript = Join-Path $PSScriptRoot 'claude-killswitch.ps1'
+        if (Test-Path -LiteralPath $ksScript) {
+            try {
+                $cmd = "& '" + $ksScript.Replace("'", "''") + "' -Action Repair"
+                $b64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
+                $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                & $psExe -NoProfile -ExecutionPolicy Bypass -EncodedCommand $b64 2>&1 | Out-Null
+                Write-Log ("KILLSWITCH_PRE_RESTORE: exit=" + $LASTEXITCODE)
+            } catch {
+                Write-Log ("KILLSWITCH_PRE_RESTORE_ERR: " + $_.Exception.Message)
+            }
+        }
+        foreach ($a in $needRestore) {
+            $d = @((Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses)
             Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses | Out-Null
-            Write-Log ("RESTORE: " + $a.Name + " DNS reset to DHCP (tunUp=$tunUp dnsAlive=$dnsAlive)")
+            Write-Log ("RESTORE: " + $a.Name + " DNS reset to DHCP (tunUp=$tunUp dnsAlive=$dnsAlive, was " + ($d -join ',') + ")")
         }
     }
 }
